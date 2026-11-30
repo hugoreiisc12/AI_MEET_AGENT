@@ -1,4 +1,4 @@
-"""Agente de reuniões em LangGraph, regido pelo contrato SPEC_CONTRACT.md (ADR-014).
+"""Agente de reuniões em LangGraph, regido pelas variantes de SPEC_CONTRACT_V2.md (ADR-014/022).
 
 Dois grafos atrás da porta ILLMService (casos de uso, API e interface não mudam):
 
@@ -39,14 +39,28 @@ MAX_ATTEMPTS = 2  # primeira resposta + uma correção
 SMALL_WINDOW = 16000  # tokens; abaixo disso o resumo usa o contrato compacto
 
 
-@lru_cache(maxsize=1)
-def load_contract(path: str) -> str:
+@lru_cache(maxsize=4)
+def load_contract(path: str, variant: str = "v2_full") -> str:
     p = Path(path)
     if not p.is_absolute():
         p = Path(__file__).resolve().parents[2] / p
     if not p.exists():
         raise LLMServiceError(f"Contrato do agente não encontrado: {p} (AGENT_CONTRACT_PATH)")
-    return p.read_text(encoding="utf-8").strip()
+    text = p.read_text(encoding="utf-8")
+    markers = {
+        "v1": ("<!-- CONTRACT:LEGACY_V1:BEGIN -->", "<!-- CONTRACT:LEGACY_V1:END -->"),
+        "v2_full": ("<!-- CONTRACT:V2_FULL:BEGIN -->", "<!-- CONTRACT:V2_FULL:END -->"),
+        "v2_chat": ("<!-- CONTRACT:V2_CHAT_COMPACT:BEGIN -->", "<!-- CONTRACT:V2_CHAT_COMPACT:END -->"),
+    }
+    if variant not in markers:
+        raise LLMServiceError(f"Variante de contrato inválida: {variant}")
+    start_marker, end_marker = markers[variant]
+    try:
+        _, section = text.split(start_marker, 1)
+        section, _ = section.split(end_marker, 1)
+    except ValueError as exc:
+        raise LLMServiceError(f"Variante {variant} não encontrada no contrato: {p}") from exc
+    return section.strip()
 
 
 CHAT_RULES = """REGRAS DE OPERAÇÃO NESTE SISTEMA (complementam o contrato acima):
@@ -239,12 +253,12 @@ class MeetingAgent(ILLMService):
         if contract is not None:
             self._contract = self._chat_contract = contract
         elif settings.memory_v2:
-            self._chat_contract = load_contract(settings.agent_chat_contract_path)
+            self._chat_contract = load_contract(settings.agent_contract_path, "v2_chat")
             # O completo tem ~12 mil tokens: em janela abaixo de 16k não sobra lugar para a transcrição.
             small = self._budget.window_tokens < SMALL_WINDOW
-            self._contract = self._chat_contract if small else load_contract(settings.agent_contract_v2_path)
+            self._contract = self._chat_contract if small else load_contract(settings.agent_contract_path, "v2_full")
         else:
-            self._contract = self._chat_contract = load_contract(settings.agent_contract_path)
+            self._contract = self._chat_contract = load_contract(settings.agent_contract_path, "v1")
         self._prompts = PromptBuilder()
         self._chat_graph = self._build_chat_graph()
         self._summary_graph = self._build_summary_graph()

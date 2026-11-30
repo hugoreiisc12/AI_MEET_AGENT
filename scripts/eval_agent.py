@@ -1,4 +1,4 @@
-"""Avaliação do agente contra o contrato (SPEC_CONTRACT.md) — S8-2, ADR-014.
+"""Avaliação do agente contra as variantes do contrato (SPEC_CONTRACT_V2.md) — S8-2, ADR-014.
 
     python -m scripts.eval_agent            # agente configurado no container.py
     python -m scripts.eval_agent --show     # imprime também as respostas

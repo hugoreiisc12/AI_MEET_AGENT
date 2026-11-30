@@ -1,4 +1,4 @@
-"""Regras do contrato do agente (SPEC_CONTRACT.md) que dão para conferir sem outro
+"""Regras do contrato do agente que dão para conferir sem outro
 modelo (ADR-014). Cada função devolve as violações encontradas; vazio = passou.
 
 Não confere significado (proposta tratada como decisão, por exemplo): isso fica

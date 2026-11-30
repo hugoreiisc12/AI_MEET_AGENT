@@ -124,7 +124,7 @@ def test_json_com_chave_final_cortada():
 
 def test_contrato_padrao_e_o_spec_do_repositorio():
     from infrastructure.llm.meeting_agent import load_contract
-    assert "MEETING-INTELLIGENCE-001" in load_contract("SPEC_CONTRACT.md")
+    assert "MEETING-INTELLIGENCE-001" in load_contract("SPEC_CONTRACT_V2.md", "v1")
     with pytest.raises(LLMServiceError, match="não encontrado"):
         load_contract("nao-existe.md")
 

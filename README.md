@@ -16,8 +16,9 @@ Interface / API ──► fila "bot" ──► container do bot ──► Chromi
                     fila "celery" ──► worker de processamento ──► Whisper ──► nomes ──► LLM ──► MongoDB
 ```
 
-- O agente (resumo e chat) é um grafo LangGraph regido pelo contrato `SPEC_CONTRACT.md`: cada
-  resposta do chat é conferida contra regras do contrato antes de chegar ao usuário (ADR-014).
+- O agente (resumo e chat) é um grafo LangGraph regido pelas variantes de contrato em
+  `SPEC_CONTRACT_V2.md`: cada resposta do chat é conferida contra regras do contrato antes de
+  chegar ao usuário (ADR-014).
   As decisões saem classificadas: aprovada, proposta, pendente etc.
 - Um único pipeline (`use_cases/process_meeting.py`) faz áudio → transcrição → resumo e grava o
   status a cada etapa: `pending`, `recording`, `transcribing`, `summarizing`, `done`, `error`.
@@ -30,7 +31,7 @@ Interface / API ──► fila "bot" ──► container do bot ──► Chromi
 | `use_cases/` | Regras: pipeline, resumo, chat, alinhamento de falantes |
 | `infrastructure/` | Whisper, LLM, repositórios, bot (`recorder/`), e-mail, exportação, agenda |
 | `frontend/` | Interface (React/Vite): login, Estúdio, Gravações, Observabilidade, Minha conta |
-| `presentation/` | `container.py` (única composição) e a interface Streamlit antiga (perfil `streamlit`) |
+| `presentation/` | `container.py` (composição dos serviços e casos de uso) |
 | `api/` | FastAPI |
 | `worker/` | Tasks Celery |
 
@@ -163,8 +164,6 @@ cd frontend
 npm run build                         # type-check + bundle em dist/
 docker compose up -d --build web      # só a interface, contra a api do compose
 ```
-
-O Streamlit antigo continua no repositório, fora do padrão: `docker compose --profile streamlit up -d`.
 
 ## API
 

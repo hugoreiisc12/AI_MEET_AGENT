@@ -72,13 +72,11 @@ class Settings(BaseSettings):
 
     # ── Provider LLM ─────────────────────────────────────────────────
     llm_provider: str = "openai"            # "openai" | "ollama" | "openrouter"
-    # Contrato do agente (ADR-014): vai inteiro no prompt de sistema do chat e do resumo.
-    agent_contract_path: str = "SPEC_CONTRACT.md"
-    # Memória do agente e contrato v2 (ADR-022). false volta ao comportamento da v1.0: contrato v1, sem
+    # Contrato único do agente: contém as variantes v1 (compatibilidade), v2 completa e v2 compacta.
+    agent_contract_path: str = "SPEC_CONTRACT_V2.md"
+    # Memória do agente e contrato v2 (ADR-022). false volta ao comportamento da v1.0: variante v1, sem
     # índice de trechos, sem falas de outras reuniões, sem cache de respostas.
     memory_v2: bool = True
-    agent_contract_v2_path: str = "SPEC_CONTRACT_V2.md"          # resumo
-    agent_chat_contract_path: str = "SPEC_CONTRACT_CHAT_V2.md"   # chat (compacto, ~2,2 mil tokens)
 
     # Quanto de transcrição cabe num único pedido ao LLM (caracteres; ~2,6 por
     # token em português, medido na ADR-010). Acima disso o resumo é feito em
