@@ -95,6 +95,8 @@ class FakeContainer:
     progress = Container.progress
     resume = Container.resume
     clear_chat = Container.clear_chat
+    chat_action = Container.chat_action
+    resolve_email_action = Container.resolve_email_action
     bot_status = Container.bot_status
     request_bot_setup = Container.request_bot_setup
     indexer = None  # sem memória do agente
@@ -110,6 +112,11 @@ class FakeContainer:
         self.documents_dir = Path(repo._base).parent / "documents"
         from infrastructure.memory_store import JsonMemoryStore
         self.memory = JsonMemoryStore(str(Path(repo._base).parent / "memories.json"))
+        from infrastructure.schedule_store import JsonScheduleStore
+        from use_cases.bot_schedule import BotScheduler
+        self.agenda = []  # eventos que a agenda externa (falsa) devolve
+        self.scheduler = BotScheduler(JsonScheduleStore(str(Path(repo._base).parent / "schedules.json")),
+                                      self.dispatch_bot, lambda *a: list(self.agenda))
 
     def enqueue_processing(self, meeting_id, audio_path, title, wait=False, owner_id=""):
         self.queued.append((meeting_id, audio_path, title))
@@ -130,7 +137,8 @@ def ctx(tmp_path, monkeypatch):
     for mod in ("api.security", "api.routers.capture", "api.routers.meetings"):
         monkeypatch.setattr(f"{mod}.get_settings", lambda: settings)
     for mod in ("api.security", "api.routers.auth", "api.routers.bot", "api.routers.capture", "api.routers.meetings",
-                "api.routers.memory", "api.routers.observability", "api.routers.calendar", "api.chat"):
+                "api.routers.memory", "api.routers.observability", "api.routers.calendar", "api.routers.schedule",
+                "api.chat"):
         monkeypatch.setattr(f"{mod}.get_container", lambda: container)
     import worker.tasks
     bots = []
@@ -290,7 +298,7 @@ def test_email_de_tarefas(ctx, monkeypatch):
     smtp.smtp_user, smtp.smtp_password, smtp.email_enabled = "bot@empresa.com", "segredo", True
     assert ctx.client.post("/meetings/m1/tasks/email", headers=AUTH, json={"to": "nao-e-email"}).status_code == 422
     r = ctx.client.post("/meetings/m1/tasks/email", headers=AUTH, json={"to": "ana@empresa.com"})
-    assert r.status_code == 200 and sent[1][:2] == ("bot@empresa.com", "ana@empresa.com")
+    assert r.status_code == 200 and sent[1][:2] == ("bot@empresa.com", ["ana@empresa.com"])
     import email
     body = email.message_from_string(sent[1][2]).get_payload()[0].get_payload(decode=True).decode()
     assert "Revisar fluxo — responsável: Ana — prazo: sexta" in body and "Planejar QA" in body
@@ -386,6 +394,7 @@ def test_cada_usuario_ve_so_as_proprias_reunioes(with_login):
     with_login.repo.save(Meeting(id="antiga", title="Antes do login", transcript_text="oi"))
     ana, ana_user = signup(with_login)
     bia, _ = signup(with_login, email="bia@empresa.com", name="Bia")
+    caio, _ = signup(with_login, email="caio@empresa.com", name="Caio")
 
     # a primeira conta herda o que existia; a segunda começa vazia
     assert [m["meeting_id"] for m in c.get("/meetings/", headers=ana).json()] == ["antiga"]
@@ -406,10 +415,14 @@ def test_cada_usuario_ve_so_as_proprias_reunioes(with_login):
         ("patch", "/meetings/{id}/tasks/0", {"done": True}),
         ("post", "/meetings/{id}/tasks/email", {"to": "a@b.com"}),
     ]:
-        assert c.request(method, path.format(id=bia_id), headers=ana, json=body).status_code == 404, path
+        assert c.request(method, path.format(id=bia_id), headers=caio, json=body).status_code == 404, path
     assert with_login.repo.find_by_id(bia_id) is not None
 
     assert len(c.get("/meetings/", headers=AUTH).json()) == 2       # chave de serviço enxerga tudo
+    todas = c.get("/meetings/", headers=ana).json()                 # administrador (primeira conta) também
+    assert {(m["title"], m["access"], m["owner_name"]) for m in todas} == {
+        ("Antes do login", "owner", ""), ("Da Bia", "admin", "Bia")}
+    assert c.get(f"/meetings/{bia_id}", headers=ana).status_code == 200
     assert c.get("/meetings/").status_code == 401
 
 
@@ -792,6 +805,22 @@ def test_troca_de_modo_so_admin_e_recusa_collab_sem_servicos(with_login):
         assert r.status_code == 409, r.text
         assert get_settings().app_mode.value == "solo"
 
+
+
+def test_com_dois_processos_o_modo_nao_troca_e_a_interface_sabe(with_login, monkeypatch):
+    import api.main
+    from config.settings import get_settings
+    c, real = with_login.client, get_settings()
+    admin, _ = signup(with_login)
+    shown = api.main.get_settings()
+    for workers, can in ((1, True), (2, False)):
+        monkeypatch.setattr(shown, "api_workers", workers)
+        assert c.get("/config").json()["can_switch_mode"] is can
+    monkeypatch.setattr(real, "api_workers", 2)
+    before = real.app_mode.value
+    r = c.post("/admin/mode", headers=admin, json={"mode": "collab" if before == "solo" else "solo"})
+    assert r.status_code == 409 and "2 processos" in r.json()["detail"] and ".env" not in r.json()["detail"]
+    assert get_settings().app_mode.value == before
 
 
 def test_chat_em_streaming_manda_pedacos_e_a_resposta_final(ctx):

@@ -52,3 +52,12 @@ class IMeetingRepository(ABC):
 
     def set_chat_history(self, meeting_id: str, chat_history: list[dict]) -> None:
         raise NotImplementedError
+
+    # Mesma regra da conversa: o worker que salva uma cópia antiga da reunião não pode desfazer um
+    # convite nem devolver o acesso de quem foi removido.
+    def set_share(self, meeting_id: str, user_id: str, shared: bool) -> None:
+        """Dá (ou tira) de um usuário o acesso à reunião."""
+        raise NotImplementedError
+
+    def shared_with_user(self, user_id: str) -> list[Meeting]:
+        raise NotImplementedError

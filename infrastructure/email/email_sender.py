@@ -70,10 +70,10 @@ class EmailSender:
             meeting_link=meeting_link or "Não informado",
         )
 
-        return self._send(to_email, f"📋 Tarefa criada - {task_data.get('nome', 'Nova tarefa')}", content, kind="task")
+        return not self._send([to_email], f"📋 Tarefa criada - {task_data.get('nome', 'Nova tarefa')}", content, kind="task")
 
-    def send_tasks_email(self, to_email: str, meeting) -> bool:
-        """Envia as tarefas da reunião num único e-mail."""
+    def send_tasks_email(self, to: list[str], meeting) -> list[str]:
+        """Envia as tarefas da reunião num único e-mail para todos. Devolve os endereços recusados."""
         tasks = meeting.summary.tasks if meeting.summary else []
         if not tasks:
             raise RuntimeError("A reunião não tem tarefas para enviar.")
@@ -85,7 +85,7 @@ class EmailSender:
             "",
             "Enviado pelo Meet Agent.",
         ]
-        return self._send(to_email, f"Tarefas — {meeting.title}", "\n".join(lines), kind="tasks")
+        return self._send(to, f"Tarefas — {meeting.title}", "\n".join(lines), kind="tasks")
 
     def send_password_reset(self, to_email: str, name: str, code: str, minutes: int) -> bool:
         body = (
@@ -94,42 +94,46 @@ class EmailSender:
             f"Ele vale por {minutes} minutos e só pode ser usado uma vez.\n"
             "Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.\n"
         )
-        return self._send(to_email, "Meet Agent — código para nova senha", body, kind="password_reset")
+        return not self._send([to_email], "Meet Agent — código para nova senha", body, kind="password_reset")
 
     def send_message(self, to: list[str], subject: str, body: str,
-                     attachments: list[tuple[str, bytes]] | None = None) -> bool:
-        """E-mail livre (ferramenta send_email do chat), um envio por destinatário.
-        `attachments`: (nome do arquivo, conteúdo)."""
-        for address in to:
-            self._send(address, subject, body, kind="chat", attachments=attachments)
-        return True
+                     attachments: list[tuple[str, bytes]] | None = None, cc: list[str] | None = None) -> list[str]:
+        """E-mail livre (ferramenta send_email do chat): uma mensagem só, entregue a todos (para e cc).
+        Um envio por endereço parava no primeiro erro e deixava os seguintes sem receber.
+        `attachments`: (nome do arquivo, conteúdo). Devolve os endereços que o servidor recusou."""
+        return self._send(to, subject, body, kind="chat", attachments=attachments, cc=cc)
 
     def send_alert(self, to_email: str, subject: str, body: str) -> bool:
-        return self._send(to_email, f"Meet Agent — {subject}", body, kind="alert")
+        return not self._send([to_email], f"Meet Agent — {subject}", body, kind="alert")
 
-    def _send(self, to_email: str, subject: str, content: str, kind: str = "other",
-              attachments: list[tuple[str, bytes]] | None = None) -> bool:
+    def _send(self, to: list[str], subject: str, content: str, kind: str = "other",
+              attachments: list[tuple[str, bytes]] | None = None, cc: list[str] | None = None) -> list[str]:
         from infrastructure import observability as obs
         try:
-            result = self._deliver(to_email, subject, content, attachments)
+            refused = self._deliver(to, subject, content, attachments, cc or [])
         except Exception as exc:
             obs.incr("emails_total", {"kind": kind, "result": "error"})
-            logger.warning("E-mail (%s) para %s falhou: %s", kind, to_email, exc)
+            logger.warning("E-mail (%s) para %s falhou: %s", kind, ", ".join([*to, *(cc or [])]), exc)
             raise
         obs.incr("emails_total", {"kind": kind, "result": "sent"})
         # Rastro de cada envio no log central (observabilidade, só admin): tipo, destino, assunto.
-        logger.info("E-mail (%s) enviado para %s: %s", kind, to_email, subject[:120])
-        return result
+        delivered = [a for a in [*to, *(cc or [])] if a not in refused]
+        logger.info("E-mail (%s) enviado para %s: %s", kind, ", ".join(delivered), subject[:120])
+        if refused:
+            logger.warning("E-mail (%s) recusado para %s: %s", kind, ", ".join(refused), subject[:120])
+        return refused
 
-    def _deliver(self, to_email: str, subject: str, content: str,
-                 attachments: list[tuple[str, bytes]] | None = None) -> bool:
+    def _deliver(self, to: list[str], subject: str, content: str,
+                 attachments: list[tuple[str, bytes]] | None, cc: list[str]) -> list[str]:
         settings = self._settings
         if not settings.email_enabled:
             raise RuntimeError("SMTP não configurado. Preencha SMTP_USER e SMTP_PASSWORD no .env")
 
         msg = MIMEMultipart()
         msg["From"] = settings.smtp_from_email or settings.smtp_user
-        msg["To"] = to_email
+        msg["To"] = ", ".join(to)
+        if cc:
+            msg["Cc"] = ", ".join(cc)
         msg["Subject"] = subject
 
         msg.attach(MIMEText(content, "plain", "utf-8"))
@@ -145,15 +149,19 @@ class EmailSender:
                 # fechou a conexão, e o erro real (535) vira "Connection unexpectedly closed".
                 server.user, server.password = settings.smtp_user, settings.smtp_password
                 server.auth("PLAIN", server.auth_plain)
-                server.sendmail(msg["From"], msg["To"], msg.as_string())
+                # A lista inteira no envelope: uma string com vírgulas valeria como um endereço só.
+                # Só levanta se TODOS forem recusados; recusa parcial volta no dicionário.
+                refused = server.sendmail(msg["From"], [*to, *cc], msg.as_string())
         except smtplib.SMTPAuthenticationError as exc:
             logger.error("SMTP recusou o login de %s em %s: %s", settings.smtp_user, settings.smtp_host, exc.smtp_code)
             raise RuntimeError(
                 "O servidor de e-mail recusou o usuário e a senha do SMTP (SMTP_USER/SMTP_PASSWORD no .env). "
                 "No Gmail, use uma senha de app da mesma conta de SMTP_USER, com verificação em duas etapas ligada."
             ) from exc
+        except smtplib.SMTPRecipientsRefused as exc:
+            raise RuntimeError(f"O servidor de e-mail recusou todos os destinatários: {', '.join(exc.recipients)}") from exc
         except (smtplib.SMTPException, OSError) as exc:
             logger.error("Falha no envio por SMTP (%s:%s): %s", settings.smtp_host, settings.smtp_port, exc)
             raise RuntimeError(f"Não foi possível falar com o servidor de e-mail: {exc}") from exc
 
-        return True
+        return list(refused or {})

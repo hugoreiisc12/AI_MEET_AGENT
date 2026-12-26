@@ -132,6 +132,13 @@ class Container:
         self.summarize_meeting = SummarizeMeetingUC(llm, max_context_chars=meeting_chars)
         from infrastructure.exporters.document_writer import write_document
         self.documents_dir = Path(settings.documents_path)
+        from infrastructure.calendar.ics_feed import fetch_events
+        from infrastructure.schedule_store import JsonScheduleStore, MongoScheduleStore
+        from use_cases.bot_schedule import BotScheduler
+        self.scheduler = BotScheduler(
+            MongoScheduleStore(settings.mongo_uri, settings.mongo_db) if settings.is_collab
+            else JsonScheduleStore(str(Path(settings.storage_path).parent / "schedules.json")),
+            self.dispatch_bot, fetch_events)
         if settings.is_collab:
             from infrastructure.memory_store import MongoMemoryStore
             self.memory = MongoMemoryStore(settings.mongo_uri, settings.mongo_db)
@@ -185,14 +192,19 @@ class Container:
             EmailSender().send_password_reset(user.email, user.name, code, RESET_MINUTES)
 
     def meeting_for(self, meeting_id: str, owner_id: Optional[str]) -> Optional[Meeting]:
-        """A reunião, se existir e for de `owner_id` (None = sem restrição de dono)."""
+        """A reunião, se existir e for de `owner_id` ou compartilhada com ele (None = sem restrição)."""
         meeting = self.repository.find_by_id(meeting_id)
-        if meeting is None or (owner_id is not None and meeting.owner_id != owner_id):
+        if meeting is None or (owner_id is not None and meeting.owner_id != owner_id
+                               and owner_id not in meeting.shared_with):
             return None
         return self._follow(meeting)
 
     def meetings_of(self, owner_id: Optional[str]) -> list[Meeting]:
-        return [self._follow(m) for m in self.repository.list_all(owner_id)]
+        meetings = self.repository.list_all(owner_id)
+        if owner_id:  # mais as que outros usuários compartilharam com ele
+            meetings = sorted([*meetings, *self.repository.shared_with_user(owner_id)],
+                              key=lambda m: m.started_at, reverse=True)
+        return [self._follow(m) for m in meetings]
 
     def _follow(self, meeting: Meeting) -> Meeting:
         """Reunião que espera a gravação de outro usuário: acompanha o status dela e,
@@ -369,9 +381,13 @@ class Container:
                     raise RuntimeError(f"O anexo {att['filename']} não está mais disponível. "
                                        "Descarte este e-mail e peça o documento de novo.")
                 files.append((att["filename"], path.read_bytes()))
-            EmailSender().send_message(action["to"], action["subject"], action["body"], files)
+            refused = EmailSender().send_message(action["to"], action["subject"], action["body"], files,
+                                                 cc=action.get("cc") or [])
+            if refused:  # os demais já receberam: não volta a pendente, para não mandar duas vezes
+                action["refused"] = refused
             action["status"], action["sent_at"] = "sent", datetime.now().isoformat(timespec="seconds")
-            logger.info("[%s] e-mail do chat enviado para %d destinatário(s)", meeting.id, len(action["to"]))
+            logger.info("[%s] e-mail do chat enviado para %d destinatário(s)", meeting.id,
+                        len(action["to"]) + len(action.get("cc") or []) - len(refused or []))
         else:
             action["status"] = "canceled"
         self.repository.set_chat_history(meeting.id, meeting.chat_history)

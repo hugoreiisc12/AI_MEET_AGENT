@@ -55,6 +55,9 @@ class ChatActionSchema(BaseModel):
     type: Literal["email", "document", "memory"]
     status: Literal["pending", "sent", "canceled", "created"]
     to: list[str] = []
+    cc: list[str] = []
+    refused: list[str] = Field([], description="Endereços que o servidor de e-mail recusou no envio")
+    author_id: str = Field("", description="Quem pediu a ação no chat")
     subject: str = ""
     body: str = ""
     format: str = Field("", description="pdf, docx, xlsx, csv, html ou md (documento)")
@@ -68,6 +71,8 @@ class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     action: Optional[ChatActionSchema] = None
+    author_id: str = Field("", description="Quem perguntou; vazio em conversas antigas")
+    author: str = Field("", description="Nome de quem perguntou")
 
 
 class MeetingStatusResponse(BaseModel):
@@ -75,6 +80,10 @@ class MeetingStatusResponse(BaseModel):
     status: MeetingStatus = Field(description="pending → recording → transcribing → summarizing → done | error")
     error: str = Field("", description="Motivo, quando status = error")
     title: str
+    access: Literal["owner", "shared", "admin"] = Field(
+        "owner", description="Por que você vê a reunião: gravou, foi convidado (só lê e pergunta) ou é administrador")
+    owner_name: str = Field("", description="Quem gravou, quando não foi você")
+    is_shared: bool = Field(False, description="Há convidados nesta reunião")
     platform: str = Field("", description="meet, teams ou zoom; vazio para áudio enviado")
     started_at: datetime
     duration_minutes: float = 0.0
@@ -124,6 +133,7 @@ class PlatformSchema(BaseModel):
 
 class ConfigResponse(BaseModel):
     mode: str = Field(description="solo ou collab: modo em que esta API está rodando")
+    can_switch_mode: bool = Field(description="POST /admin/mode disponível: só com um processo da API (no Docker são dois)")
     login_enabled: bool = Field(description="Sempre verdadeiro: há login nos dois modos (JSON no solo, MongoDB no collab)")
     registration_open: bool
     email_enabled: bool = Field(description="POST /meetings/{id}/tasks/email disponível")

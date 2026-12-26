@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/endpoints";
-import type { ObservabilitySummary } from "../api/types";
+import type { MeetingProcessing, ObservabilitySummary } from "../api/types";
 import { Alert, Button, Card, Empty, Field, Input, Select, Spinner } from "../components/ui";
-import { formatDate } from "../lib/format";
+import { Link } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
+import { STATUS_LABEL, formatDate, formatDuration } from "../lib/format";
 import { toAgentMemory, toLogTime, toServiceCards, toTotals } from "../api/adapters";
 
 type LogRow = Record<string, string>;
@@ -26,7 +28,8 @@ export default function ObservabilityPage() {
       {error && <Alert tone="error">{error}</Alert>}
       {!summary && !error && <Spinner />}
       {summary && <SummaryCards s={summary} />}
-      <div className="mt-6">
+      <div className="mt-6 space-y-6">
+        <MeetingsCard />
         <LogsCard />
       </div>
     </>
@@ -78,7 +81,67 @@ function SummaryCards({ s }: { s: ObservabilitySummary }) {
   );
 }
 
+const STAGES = [
+  { key: "transcribe_s", label: "Transcrição" },
+  { key: "summarize_s", label: "Resumo" },
+] as const;
+
+function MeetingsCard() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [rows, setRows] = useState<MeetingProcessing[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.meetingsProcessing().then(setRows).catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar"));
+  }, []);
+
+  return (
+    <Card title={isAdmin ? "Reuniões de todas as contas" : "Suas reuniões"} subtitle="As 50 mais recentes: em que etapa estão e quanto cada etapa levou.">
+      {error && <Alert tone="error">{error}</Alert>}
+      {!rows && !error && <Spinner />}
+      {rows && rows.length === 0 && <Empty title="Nenhuma reunião ainda." />}
+      {rows && rows.length > 0 && (
+        <div className="max-h-[420px] overflow-auto rounded-xl border border-white/8">
+          <table className="w-full text-left text-xs">
+            <thead className="sticky top-0 bg-panel text-zinc-400">
+              <tr>
+                <th className="px-3 py-2 font-medium">Reunião</th>
+                {isAdmin && <th className="px-3 py-2 font-medium">Conta</th>}
+                <th className="px-3 py-2 font-medium">Início</th>
+                <th className="px-3 py-2 font-medium">Situação</th>
+                {STAGES.map((s) => <th key={s.key} className="px-3 py-2 font-medium">{s.label}</th>)}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/6">
+              {rows.map((m) => (
+                <tr key={m.meeting_id} className="align-top">
+                  <td className="px-3 py-2">
+                    <Link to={`/gravacoes/${m.meeting_id}`} className="text-zinc-200 underline-offset-2 hover:underline">{m.title}</Link>
+                  </td>
+                  {isAdmin && <td className="px-3 py-2 text-zinc-300">{m.owner_name || "—"}</td>}
+                  <td className="whitespace-nowrap px-3 py-2 text-zinc-400">{formatDate(m.started_at)}</td>
+                  <td className={`px-3 py-2 ${m.status === "error" ? "text-rose-300" : "text-zinc-300"}`}>
+                    {STATUS_LABEL[m.status]}
+                    {m.error && <span className="block text-zinc-500">{m.error}</span>}
+                  </td>
+                  {STAGES.map((s) => (
+                    <td key={s.key} className="whitespace-nowrap px-3 py-2 font-mono text-zinc-400">
+                      {m.metrics?.[s.key] != null ? formatDuration(m.metrics[s.key]) : "—"}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function LogsCard() {
+  const { user } = useAuth();
   const [service, setService] = useState("");
   const [level, setLevel] = useState("");
   const [meetingId, setMeetingId] = useState("");
@@ -100,7 +163,7 @@ function LogsCard() {
   }, []);
 
   return (
-    <Card title="Logs">
+    <Card title="Logs" subtitle={user?.role === "admin" ? "De todos os serviços." : "Só as linhas das suas reuniões."}>
       <form
         className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-5"
         onSubmit={(e) => {

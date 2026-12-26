@@ -253,8 +253,9 @@ def switch_mode(body: ModeRequest, principal: Principal = Depends(_admin)):
     if settings.app_mode == target:
         return ModeResponse(mode=target.value, message="A API já está nesse modo.")
     if settings.api_workers > 1:
-        raise HTTPException(409, f"Com API_WORKERS={settings.api_workers} cada processo teria um modo. "
-                                 "Troque o APP_MODE no .env e reinicie a API.")
+        raise HTTPException(409, "Esta instalação não troca de modo pela interface: a API roda com "
+                                 f"{settings.api_workers} processos e cada um teria um modo. No Docker o modo é "
+                                 "sempre o colaborativo; o solo roda fora dele (veja o README).")
     try:
         candidate = Settings(app_mode=target)
     except ValueError as exc:

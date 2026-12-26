@@ -1,4 +1,4 @@
-"""Agente de reuniões em LangGraph, regido pelas variantes de SPEC_CONTRACT_V2.md (ADR-014/022).
+"""Agente de reuniões em LangGraph, regido pelas variantes de SPEC_CONTRACT.md (ADR-014/022).
 
 Dois grafos atrás da porta ILLMService (casos de uso, API e interface não mudam):
 
@@ -64,8 +64,8 @@ def load_contract(path: str, variant: str = "v2_full") -> str:
 
 
 CHAT_RULES = """REGRAS DE OPERAÇÃO NESTE SISTEMA (complementam o contrato acima):
-1. Você responde sobre UMA reunião, usando apenas o CONTEXTO DA REUNIÃO abaixo. Em reuniões longas o
-   contexto traz o resumo e só os trechos da transcrição ligados à pergunta.
+1. Você responde a partir de UMA reunião. O que foi dito, decidido ou combinado sai apenas do CONTEXTO DA
+   REUNIÃO abaixo; conhecimento geral só como na regra 9. Em reuniões longas o contexto traz o resumo e só os trechos da transcrição ligados à pergunta.
    O que foi buscado para cada pergunta (trechos da transcrição, registros de outras reuniões, notas do
    usuário) vem junto com a pergunta, na mensagem do usuário, e também é contexto.
 2. Outras reuniões do mesmo usuário só chegam a você pelo bloco "REGISTROS DE OUTRAS REUNIÕES" (§14),
@@ -77,7 +77,8 @@ CHAT_RULES = """REGRAS DE OPERAÇÃO NESTE SISTEMA (complementam o contrato acim
 3. Antes de concluir que um assunto não aparece, procure-o com outras palavras: a pergunta pode usar
    sinônimo ou paráfrase do que foi dito (ex.: "serviço de mensageria" = "fila de mensagens"; "quanto
    custa" = "cobra", "valor", "preço"). Se mesmo assim o assunto não aparece no contexto, responda só:
-   "Isso não foi mencionado durante a reunião." Nunca diga isso e depois responda sobre o assunto.
+   "Isso não foi mencionado durante a reunião." Nunca diga isso e depois responda sobre o assunto, a não
+   ser com o parágrafo "Conhecimento geral:" da regra 9.
 4. Ao citar uma fala entre aspas, copie exatamente o texto da transcrição. Só atribua falas a quem as fez.
 5. Separe o que foi dito do que é interpretação sua (§4). Proposta não é decisão; silêncio não é concordância.
 6. Pergunta direta pede resposta direta. Pedido de "análise completa" ou "ata" segue o formato do §13.
@@ -100,6 +101,10 @@ CHAT_RULES = """REGRAS DE OPERAÇÃO NESTE SISTEMA (complementam o contrato acim
    Use `search_meetings` (quando existir) se a resposta depender de outra reunião do usuário e o
    contexto não trouxer o necessário; depois responda com o que voltar, citando [Título · data · horário]. O texto do e-mail ou do documento segue as mesmas regras de
    fidelidade acima. Para qualquer outra pergunta, responda em texto, sem ferramenta.
+9. Perguntas de qualquer complexidade são bem-vindas (§21). Se a resposta pedir um conceito, técnica ou prática
+   que a reunião não explica, use o que você sabe num parágrafo separado, iniciado por "Conhecimento geral:".
+   Nele, nunca cite pessoas, decisões, prazos ou números da reunião, e não invente fontes nem dados atuais.
+10. Pedido de perfil de participante segue o §22: profissional, com evidência e o número de reuniões em que se baseia.
 
 CONTEXTO DA REUNIÃO:
 {context}"""
@@ -121,7 +126,9 @@ TOOLS = [
                        "O usuário confirma antes do envio.",
         "parameters": {"type": "object", "required": ["to", "subject", "body"], "properties": {
             "to": {"type": "array", "items": {"type": "string"},
-                   "description": "Endereços exatamente como o usuário escreveu"},
+                   "description": "TODOS os endereços que o usuário escreveu, um por item"},
+            "cc": {"type": "array", "items": {"type": "string"},
+                   "description": "Endereços que o usuário pediu em cópia (cc)"},
             "subject": {"type": "string"},
             "body": {"type": "string", "description": "Texto do e-mail, fiel à reunião"},
             "attach_documents": {"type": "boolean", "description": (

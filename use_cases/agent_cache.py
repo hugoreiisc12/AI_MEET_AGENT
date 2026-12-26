@@ -56,6 +56,12 @@ class InvalidatingRepository:
         self._repo.save(meeting)
         self._cache.invalidate(meeting.owner_id)
 
+    def set_share(self, meeting_id: str, user_id: str, shared: bool) -> None:
+        self._repo.set_share(meeting_id, user_id, shared)
+        meeting = self._repo.find_by_id(meeting_id)
+        if meeting:  # resposta em cache pode citar outras reuniões do dono, que o convidado não vê
+            self._cache.invalidate(meeting.owner_id)
+
     def delete(self, meeting_id: str) -> None:
         meeting = self._repo.find_by_id(meeting_id)
         self._repo.delete(meeting_id)

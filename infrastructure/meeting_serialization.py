@@ -49,6 +49,7 @@ def meeting_from_dict(data: dict) -> Meeting:
         id=data.get("id") or data["_id"],
         title=data.get("title", ""),
         owner_id=data.get("owner_id") or "",
+        shared_with=data.get("shared_with") or [],
         platform=data.get("platform") or "",
         meeting_url=data.get("meeting_url") or "",
         source_id=data.get("source_id") or "",

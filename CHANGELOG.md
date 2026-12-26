@@ -1,5 +1,18 @@
 # Notas de versão
 
+## Próxima versão (ADR-023)
+
+- **Agendador do bot:** marque reuniões, ou ligue o Google Calendar e o Outlook pelo link iCal, e o bot entra
+  sozinho no horário.
+- **Compartilhar reunião:** convide outra conta para ler e perguntar ao agente.
+- **Administrador vê as reuniões de todas as contas.**
+- **Observabilidade para todos:** cada usuário vê a saúde do sistema e as reuniões dele.
+- **Agente:** perguntas de qualquer complexidade, com conhecimento geral separado do que foi dito, e perfis
+  profissionais a partir do histórico.
+- **Correção:** e-mail para várias pessoas chegava só à primeira; agora vai a todos, com cópia (Cc).
+
+Para atualizar: `docker compose up -d --build` (há dependência nova, `recurring-ical-events`).
+
 ## v1.1.0 — 2026-11-22 (memória do agente, ADR-022)
 
 Interface nova em React no lugar do Streamlit (container `web`, porta 8080) e o agente com memória.

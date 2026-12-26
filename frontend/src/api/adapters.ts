@@ -53,13 +53,23 @@ export function toServiceCards(s: ObservabilitySummary): ServiceCardView[] {
     { label: "Resumo (LLM)", value: workerOk("worker_llm") ? "no ar" : "sem worker", ok: workerOk("worker_llm") },
     { label: "Bot", value: workerOk("bot") ? (s.bot?.status ?? "ok") : "sem worker", ok: workerOk("bot") },
     { label: "LLM", value: s.llm?.status ?? "?", hint: s.llm?.model, ok: s.llm?.status ? s.llm.status === "ok" : null },
-    { label: "Disco livre", value: `${s.disk?.free_gb ?? "?"} GB`, hint: `${s.disk?.used_pct ?? "?"}% usado`, ok: null },
+    ...(s.disk ? [{ label: "Disco livre", value: `${s.disk.free_gb} GB`, hint: `${s.disk.used_pct}% usado`, ok: null }] : []),
   ];
 }
 
 export function toTotals(s: ObservabilitySummary): MetricView[] {
   const total = Object.values(s.meetings_by_status ?? {}).reduce((a, b) => a + b, 0);
   const errors = s.meetings_by_status?.error ?? 0;
+  if (s.scope === "user") {
+    const done = s.meetings_by_status?.done ?? 0;
+    const waiting = Object.values(s.queues ?? {}).reduce((a, b) => a + b, 0);
+    return [
+      { label: "Suas reuniões", value: String(total), hint: "gravadas por você ou compartilhadas" },
+      { label: "Concluídas", value: String(done) },
+      { label: "Com erro", value: String(errors) },
+      { label: "Na fila do sistema", value: String(waiting), hint: "de todos os usuários" },
+    ];
+  }
   const requests = Object.values(s.http ?? {}).reduce((a, b) => a + b, 0);
   const http5xx = Math.round(s.http?.["5xx"] ?? 0);
   const emails = Object.values(s.emails ?? {}).reduce((a, b) => a + b, 0);

@@ -116,6 +116,12 @@ class AuthService:
             self._store.update_user(oldest.id, {"role": "admin"})
             logger.info("Conta %s promovida a admin (nenhum admin existia)", oldest.id)
 
+    def by_id(self, user_id: str) -> Optional[User]:
+        return self._store.user_by_id(user_id)
+
+    def by_email(self, email: str) -> Optional[User]:
+        return self._store.user_by_email(email.strip().lower())
+
     def users(self, admin: User) -> list[User]:
         self._require_admin(admin)
         return sorted(self._store.list_users(), key=lambda u: u.created_at)

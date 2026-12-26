@@ -73,7 +73,7 @@ class Settings(BaseSettings):
     # ── Provider LLM ─────────────────────────────────────────────────
     llm_provider: str = "openai"            # "openai" | "ollama" | "openrouter"
     # Contrato único do agente: contém as variantes v1 (compatibilidade), v2 completa e v2 compacta.
-    agent_contract_path: str = "SPEC_CONTRACT_V2.md"
+    agent_contract_path: str = "SPEC_CONTRACT.md"
     # Memória do agente e contrato v2 (ADR-022). false volta ao comportamento da v1.0: variante v1, sem
     # índice de trechos, sem falas de outras reuniões, sem cache de respostas.
     memory_v2: bool = True

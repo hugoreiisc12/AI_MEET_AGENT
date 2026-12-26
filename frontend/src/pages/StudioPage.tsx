@@ -48,8 +48,10 @@ export default function StudioPage() {
         setMeetings(list);
         // Sem escolha do usuário, acompanha a reunião em andamento; senão, a mais recente.
         if (!pinned.current) {
-          const active = list.find((m) => IN_PROGRESS.includes(m.status));
-          setTrackedId((active ?? list[0])?.meeting_id ?? "");
+          // Só as próprias: o administrador recebe as de todos, e a de outra pessoa não deve abrir sozinha.
+          const own = list.filter((m) => m.access === "owner");
+          const active = own.find((m) => IN_PROGRESS.includes(m.status));
+          setTrackedId((active ?? own[0])?.meeting_id ?? "");
         }
       })
       .catch(() => setMeetings([]));
@@ -110,7 +112,7 @@ export default function StudioPage() {
             >
               {meetings.map((m) => (
                 <option key={m.meeting_id} value={m.meeting_id}>
-                  {m.title} · {formatDate(m.started_at)}
+                  {m.title} · {formatDate(m.started_at)}{m.access === "owner" ? "" : ` · ${m.owner_name || "outra conta"}`}
                 </option>
               ))}
             </select>

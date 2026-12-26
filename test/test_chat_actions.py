@@ -59,6 +59,9 @@ def test_endereco_dito_antes_na_conversa_vale(env):
     assert out.action and out.action["to"] == ["ana@empresa.com"]
 
 
+sent_cc = []  # cópia de cada envio, na ordem
+
+
 def _container(env, monkeypatch, sent):
     import presentation.container as container_mod
     import infrastructure.email.email_sender as email_mod
@@ -67,8 +70,9 @@ def _container(env, monkeypatch, sent):
     monkeypatch.setattr(container_mod, "get_settings", lambda: SimpleNamespace(email_enabled=True))
 
     class FakeSender:
-        def send_message(self, to, subject, body, attachments=None):
+        def send_message(self, to, subject, body, attachments=None, cc=None):
             sent.append((to, subject, body, attachments))
+            sent_cc.append(cc)
     monkeypatch.setattr(email_mod, "EmailSender", FakeSender)
     return c
 
@@ -228,3 +232,50 @@ def test_smtp_recebe_o_anexo_na_mensagem(monkeypatch):
                                        smtp_host="h", smtp_port=587)
     sender.send_message(["ana@empresa.com"], "Ata", "texto", [("ata.pdf", b"%PDF-1")])
     assert 'filename="ata.pdf"' in got["msg"] and "Content-Disposition: attachment" in got["msg"]
+
+
+@pytest.mark.parametrize("pedido, to, cc", [
+    ("Mande a ata para ana@x.com, bia@x.com e caio@x.com", ["ana@x.com", "bia@x.com", "caio@x.com"], []),
+    ("Mande para ana@x.com com cópia para dora@x.com e eva@x.com.", ["ana@x.com"], ["dora@x.com", "eva@x.com"]),
+    ("Envie para ana@x.com; cc: bia@x.com", ["ana@x.com"], ["bia@x.com"]),
+    ("Mande uma cópia da ata para ana@x.com e bia@x.com", ["ana@x.com", "bia@x.com"], []),
+])
+def test_todos_os_enderecos_do_pedido_recebem(env, monkeypatch, pedido, to, cc):
+    """Regressão (2026-12-26): o modelo preenchia só o primeiro endereço e os outros sumiam."""
+    out, m = env.ask(pedido, email(["ana@x.com"]))
+    assert (out.action["to"], out.action["cc"]) == (to, cc)
+    sent = []
+    sent_cc.clear()
+    _container(env, monkeypatch, sent).resolve_email_action(m, out.action["id"], send=True)
+    assert sent[0][0] == to and sent_cc == [cc]
+
+
+def test_lista_escrita_antes_vale_para_eles(env):
+    history = [{"role": "user", "content": "a equipe é ana@x.com e bia@x.com"}, {"role": "assistant", "content": "Certo."}]
+    out, _ = env.ask("Mande a ata para eles", email(["ana@x.com"]), history=history)
+    assert out.action["to"] == ["ana@x.com", "bia@x.com"]
+
+
+def test_smtp_entrega_a_todos_e_avisa_recusa(monkeypatch):
+    import smtplib
+    from email import message_from_string
+    from infrastructure.email.email_sender import EmailSender
+    got = {}
+
+    class FakeSMTP:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def starttls(self, **k): pass
+        def auth(self, *a): pass
+        def auth_plain(self, *a): pass
+        def sendmail(self, frm, to, msg):
+            got.update(to=to, msg=message_from_string(msg))
+            return {"ruim@x.com": (550, b"no such user")}
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    sender = EmailSender()
+    sender._settings = SimpleNamespace(email_enabled=True, smtp_user="a@b.com", smtp_password="x", smtp_from_email="",
+                                       smtp_host="h", smtp_port=587)
+    refused = sender.send_message(["ana@x.com", "ruim@x.com"], "Ata", "texto", cc=["bia@x.com"])
+    assert got["to"] == ["ana@x.com", "ruim@x.com", "bia@x.com"] and refused == ["ruim@x.com"]
+    assert got["msg"]["To"] == "ana@x.com, ruim@x.com" and got["msg"]["Cc"] == "bia@x.com"

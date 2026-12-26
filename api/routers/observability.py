@@ -1,11 +1,13 @@
 """Observabilidade centralizada: métricas, logs de todos os serviços e o estado do sistema.
 
-Só para o administrador (ou a chave de serviço, para Prometheus e scripts).
+Todo usuário vê a saúde do Meet Agent e o que aconteceu com as reuniões dele (próprias e
+compartilhadas). O administrador (e a chave de serviço) vê tudo: contas, tráfego, disco, logs de
+todos os serviços e o formato do Prometheus.
 """
 import os
 import shutil
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,7 +24,7 @@ QUEUES = ("transcribe", "llm", "bot")
 
 def require_admin(principal: Principal = Depends(current_principal)) -> Principal:
     if principal.user is not None and not principal.user.is_admin:
-        raise HTTPException(403, "Só o administrador vê a observabilidade")
+        raise HTTPException(403, "Só o administrador vê as métricas do sistema inteiro")
     return principal
 
 
@@ -89,12 +91,28 @@ def _totals(counters: dict[str, float], name: str, by: str) -> dict[str, float]:
 
 
 @router.get("/summary", summary="Estado do sistema num só lugar")
-def summary(_: Principal = Depends(require_admin)):
-    """Saúde das dependências, filas, workers, reuniões, usuários, bot, LLM, latências (p50/p95
-    das últimas amostras), erros, e-mails e documentos. Pensado para um painel."""
+def summary(principal: Principal = Depends(current_principal)):
+    """Saúde das dependências, filas, workers, bot, LLM, latências (p50/p95 das últimas amostras) e
+    reuniões por status. `scope` = "user": só as suas reuniões e nada das outras contas; "all"
+    (administrador): soma usuários, tráfego HTTP, e-mails, documentos, erros e disco."""
     from api.main import _workers
     container = get_container()
     counters = obs.counters()
+    latencies = _latencies()
+    if principal.scope_id is not None:
+        by_status = Counter(m.status.value for m in container.meetings_of(principal.scope_id))
+        bot = container.bot_status()
+        return {
+            "scope": "user",
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "workers": _workers(),
+            "queues": queue_depths(),
+            "meetings_by_status": dict(by_status),
+            "bot": {"status": bot["status"]},
+            "llm": _ollama(),
+            "latencies_seconds": {k: v for k, v in latencies.items() if k.startswith("pipeline_stage_seconds")},
+            "agent_memory": _agent_memory(counters, latencies),
+        }
     http_by_status = defaultdict(float)
     for key, value in counters.items():
         metric, labels = obs.parse_key(key)
@@ -103,6 +121,7 @@ def summary(_: Principal = Depends(require_admin)):
     audio_dir = get_settings().audio_storage_path
     disk = shutil.disk_usage(audio_dir if os.path.isdir(audio_dir) else ".")
     return {
+        "scope": "all",
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "workers": _workers(),
         "worker_details": obs.workers() or {},
@@ -122,7 +141,7 @@ def summary(_: Principal = Depends(require_admin)):
                                                    "emails_total", "kind").items()},
         "documents": _totals(counters, "documents_total", "format"),
         "llm_errors": _totals(counters, "llm_errors_total", "kind"),
-        "latencies_seconds": (latencies := _latencies()),
+        "latencies_seconds": latencies,
         "agent_memory": _agent_memory(counters, latencies),
         "disk": {"free_gb": round(disk.free / 1e9, 1), "used_pct": round(disk.used / disk.total * 100, 1)},
     }
@@ -174,16 +193,37 @@ def metrics(_: Principal = Depends(require_admin)):
 def logs(meeting_id: str = "", service: str = Query("", description="api, worker-transcribe, worker-llm, bot"),
          level: str = Query("", description="nível mínimo: INFO, WARNING, ERROR"),
          q: str = Query("", description="texto contido na mensagem"),
-         limit: int = Query(200, ge=1, le=2000), _: Principal = Depends(require_admin)):
-    """Mais recentes primeiro, entre as últimas 5.000 linhas (o stream guarda 50.000)."""
-    return obs.logs(limit=limit, meeting_id=meeting_id, service=service, level=level, text=q)
+         limit: int = Query(200, ge=1, le=2000), principal: Principal = Depends(current_principal)):
+    """Mais recentes primeiro, entre as últimas 5.000 linhas (o stream guarda 50.000). Usuário comum
+    recebe só as linhas das reuniões dele."""
+    if principal.scope_id is None:
+        return obs.logs(limit=limit, meeting_id=meeting_id, service=service, level=level, text=q)
+    mine = {m.id for m in get_container().meetings_of(principal.scope_id)}
+    rows = obs.logs(limit=5000, meeting_id=meeting_id, service=service, level=level, text=q)
+    return [r for r in rows if r.get("meeting_id") in mine][:limit]
+
+
+@router.get("/meetings", summary="Processamento das suas reuniões")
+def meetings_overview(limit: int = Query(50, ge=1, le=200), principal: Principal = Depends(current_principal)):
+    """Status, erro, duração e tempos de cada etapa, da mais recente para a mais antiga. O
+    administrador recebe as de todas as contas, com o nome de quem gravou."""
+    container = get_container()
+    out, names = [], {}
+    for m in container.meetings_of(principal.scope_id)[:limit]:
+        if m.owner_id not in names:
+            user = container.auth.by_id(m.owner_id) if container.auth and m.owner_id else None
+            names[m.owner_id] = user.name if user else ""
+        out.append({"meeting_id": m.id, "title": m.title, "status": m.status.value, "error": m.error,
+                    "owner_name": names[m.owner_id], "started_at": m.started_at,
+                    "duration_minutes": m.duration_minutes, "metrics": m.metrics})
+    return out
 
 
 @router.get("/meetings/{meeting_id}", summary="Linha do tempo de uma reunião")
-def meeting_timeline(meeting_id: str, _: Principal = Depends(require_admin)):
+def meeting_timeline(meeting_id: str, principal: Principal = Depends(current_principal)):
     """Status, erro, medições do processamento, fila e os logs da reunião em todos os serviços,
     do mais antigo ao mais novo. É por onde começar quando uma reunião deu errado."""
-    meeting = get_container().repository.find_by_id(meeting_id)
+    meeting = get_container().meeting_for(meeting_id, principal.scope_id)
     if meeting is None:
         raise HTTPException(404, "Reunião não encontrada")
     return {

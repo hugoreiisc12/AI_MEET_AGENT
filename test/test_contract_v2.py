@@ -8,7 +8,7 @@ from infrastructure.llm.meeting_agent import load_contract
 from use_cases.contract_checks import DECISION_STATUSES
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTRACT = ROOT / "SPEC_CONTRACT_V2.md"
+CONTRACT = ROOT / "SPEC_CONTRACT.md"
 CHAT_MAX_CHARS = 6500  # ~2,5 mil tokens: o chat do modelo piso não pode voltar a gastar o prompt com o contrato
 
 

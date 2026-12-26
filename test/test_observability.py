@@ -1,4 +1,4 @@
-"""Observabilidade: logs centralizados, métricas e a API (só admin)."""
+"""Observabilidade: logs centralizados, métricas e a API (usuário vê o dele; admin, tudo)."""
 import logging
 from collections import defaultdict
 
@@ -106,7 +106,8 @@ def test_redis_fora_nao_derruba_quem_mede(monkeypatch):
     assert obs._client() is None  # desligada por 30 s depois da falha
 
 
-def test_prometheus_e_api_so_para_admin(redis, monkeypatch):
+def test_usuario_ve_o_que_e_dele_e_admin_ve_tudo(redis, monkeypatch):
+    from domain.entities.meeting import Meeting
     from fastapi.testclient import TestClient
     import api.main as main
     import api.routers.observability as router
@@ -116,9 +117,14 @@ def test_prometheus_e_api_so_para_admin(redis, monkeypatch):
     class Repo:
         def count_by_status(self): return {"done": 3, "error": 1}
 
+    MEETINGS = [Meeting(id="da-bia", title="B", owner_id="u"), Meeting(id="da-ana", title="A", owner_id="outra")]
+
     class C:
         repository, auth, calendar = Repo(), None, None
-        def bot_status(self): return {"status": "ready"}
+        def bot_status(self): return {"status": "ready", "vnc_url": "http://tela-do-bot"}
+        def meetings_of(self, owner): return [m for m in MEETINGS if owner in (None, m.owner_id)]
+        def meeting_for(self, mid, owner): return next((m for m in self.meetings_of(owner) if m.id == mid), None)
+        def queue_position(self, m): return 0
 
     monkeypatch.setattr(router, "get_container", lambda: C())
     monkeypatch.setattr(main, "_workers", lambda: {"worker_transcribe": "ok", "worker_llm": "sem worker", "bot": "ok"})
@@ -130,8 +136,18 @@ def test_prometheus_e_api_so_para_admin(redis, monkeypatch):
     main.app.dependency_overrides[current_principal] = lambda: Principal(user)
     try:
         client = TestClient(main.app)
-        assert client.get("/observability/summary").status_code == 403
+        # usuário comum: saúde do sistema e só o que é dele
+        mine = client.get("/observability/summary").json()
+        assert mine["scope"] == "user" and mine["meetings_by_status"] == {"pending": 1} and mine["queues"]["transcribe"] == 2
+        assert not {"accounts", "http", "emails", "disk", "worker_details"} & set(mine) and "tela-do-bot" not in str(mine)
+        assert [m["meeting_id"] for m in client.get("/observability/meetings").json()] == ["da-bia"]
+        assert client.get("/observability/meetings/da-ana").status_code == 404
+        assert client.get("/observability/meetings/da-bia").status_code == 200
+        monkeypatch.setattr(obs, "logs", lambda **k: [{"meeting_id": "da-ana"}, {"meeting_id": ""}, {"meeting_id": "da-bia"}])
+        assert client.get("/observability/logs").json() == [{"meeting_id": "da-bia"}]
+        assert client.get("/observability/metrics").status_code == 403
         user.role = "admin"
+        assert len(client.get("/observability/logs").json()) == 3 and len(client.get("/observability/meetings").json()) == 2
         text = client.get("/observability/metrics").text
         summary = client.get("/observability/summary").json()
     finally:

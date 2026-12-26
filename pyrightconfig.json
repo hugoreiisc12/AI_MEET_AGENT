@@ -1,8 +1,0 @@
-{
-  "venvPath": ".",
-  "venv": "venv",
-  "pythonVersion": "3.11",
-  "include": ["."],
-  "exclude": ["venv", ".git", ".pytest_cache"],
-  "extraPaths": ["."]
-}

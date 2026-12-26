@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Clock, Download, MessageSquare, Play, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import { Clock, Download, MessageSquare, Play, RotateCcw, Search, Sparkles, Trash2, Users } from "lucide-react";
 import { api } from "../api/endpoints";
 import type { MeetingDetail, MeetingStatusInfo, MeetingTimeline } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
 import { toClock, toLogTime } from "../api/adapters";
 import { IN_PROGRESS, STATUS_LABEL, formatDate, formatDuration, progressLabel, sectionMeta } from "../lib/format";
 import { ChatPanel } from "../components/chat";
+import { SharePanel } from "../components/share";
 import { downloadText } from "../lib/download";
 
 const FILTERS = [
@@ -17,6 +17,13 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["id"];
 
+const SCOPES = [
+  { id: "all", label: "De todos" },
+  { id: "owner", label: "Minhas" },
+  { id: "other", label: "De outras pessoas" },
+] as const;
+type Scope = (typeof SCOPES)[number]["id"];
+
 export default function RecordingsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -24,6 +31,8 @@ export default function RecordingsPage() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [scope, setScope] = useState<Scope>("all");
+  const hasOthers = (items ?? []).some((m) => m.access !== "owner");
 
   const loadList = useCallback(() => {
     api
@@ -49,10 +58,11 @@ export default function RecordingsPage() {
         (filter === "done" && m.status === "done") ||
         (filter === "error" && m.status === "error") ||
         (filter === "progress" && IN_PROGRESS.includes(m.status));
-      const byQuery = !q || m.title.toLowerCase().includes(q) || (m.summary?.overview ?? "").toLowerCase().includes(q);
-      return byFilter && byQuery;
+      const byScope = scope === "all" || (scope === "owner") === (m.access === "owner");
+      const byQuery = !q || m.title.toLowerCase().includes(q) || (m.owner_name ?? "").toLowerCase().includes(q) || (m.summary?.overview ?? "").toLowerCase().includes(q);
+      return byFilter && byScope && byQuery;
     });
-  }, [items, filter, query]);
+  }, [items, filter, scope, query]);
 
   const activeId = id ?? filtered[0]?.meeting_id;
 
@@ -69,6 +79,16 @@ export default function RecordingsPage() {
             className="w-full rounded-xl border border-white/10 bg-panel py-2.5 pl-10 pr-4 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
           />
         </div>
+        {hasOthers && (
+          <select
+            value={scope}
+            onChange={(e) => setScope(e.target.value as Scope)}
+            aria-label="De quem são as gravações"
+            className="rounded-xl border border-white/10 bg-panel px-3 py-2.5 text-xs text-zinc-100 focus:border-emerald-400 focus:outline-none md:ml-auto"
+          >
+            {SCOPES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        )}
         <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-panel p-1">
           {FILTERS.map((f) => (
             <button
@@ -109,6 +129,7 @@ export default function RecordingsPage() {
                   <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-zinc-400">
                     <span className="truncate">
                       {STATUS_LABEL[m.status]} · {formatDate(m.started_at)}
+                      {m.access !== "owner" && ` · ${m.owner_name || "outra conta"}`}
                     </span>
                     <span className="font-mono-tabular shrink-0 text-zinc-300">{toClock((m.duration_minutes ?? 0) * 60)}</span>
                   </div>
@@ -252,6 +273,7 @@ function Inspector({ meetingId, onDeleted, onChanged }: { meetingId: string; onD
 
   const current = status ?? m;
   const summary = m.summary;
+  const canManage = m.access !== "shared";
   const setTab = (t: "resumo" | "chat") => setParams(t === "chat" ? { aba: "chat" } : {});
   // O chat com o agente fica no Estúdio Ao Vivo: abre lá, já com esta reunião selecionada.
   const openInStudio = () => navigate(`/estudio?reuniao=${meetingId}`);
@@ -270,12 +292,17 @@ function Inspector({ meetingId, onDeleted, onChanged }: { meetingId: string; onD
                 <Clock className="h-3 w-3" />
                 {toClock((m.duration_minutes ?? 0) * 60)}
               </span>
+              {m.access !== "owner" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 text-emerald-300">
+                  <Users className="h-3 w-3" /> {m.access === "shared" ? "Compartilhada por" : "Conta de"} {m.owner_name || "usuário removido"}
+                </span>
+              )}
             </div>
             <h2 className="text-lg font-semibold text-white sm:text-xl">{m.title}</h2>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {m.status === "error" && m.has_audio && (
+            {canManage && m.status === "error" && m.has_audio && (
               <button type="button" disabled={busy} onClick={() => run(() => api.reprocess(meetingId), "Reprocessamento iniciado.")} className="flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/10">
                 <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
                 <span>Reprocessar áudio</span>
@@ -287,7 +314,7 @@ function Inspector({ meetingId, onDeleted, onChanged }: { meetingId: string; onD
                 <span>{tab === "chat" ? "Ver resumo" : "Abrir no Chat do Agente"}</span>
               </button>
             )}
-            {confirmDelete ? (
+            {!canManage ? null : confirmDelete ? (
               <>
                 <button type="button" onClick={remove} className="whitespace-nowrap rounded-xl bg-rose-500 px-3 py-2 text-xs font-semibold text-on-color hover:bg-rose-600">
                   Apagar definitivamente
@@ -319,7 +346,7 @@ function Inspector({ meetingId, onDeleted, onChanged }: { meetingId: string; onD
             {current.stalled ? (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-amber-300">⚠️ {progressLabel(current.status)} parou: nenhum worker está processando. Um serviço pode ter reiniciado.</p>
-                <button type="button" disabled={busy} onClick={() => run(() => api.resume(meetingId), "Processamento retomado.")} className="flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-zinc-950">
+                <button type="button" disabled={busy || !canManage} onClick={() => run(() => api.resume(meetingId), "Processamento retomado.")} className="flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-zinc-950">
                   <RotateCcw className="h-3.5 w-3.5" /> Retomar
                 </button>
               </div>
@@ -334,6 +361,7 @@ function Inspector({ meetingId, onDeleted, onChanged }: { meetingId: string; onD
         )}
 
         {m.status === "error" && <p className="mt-5 text-xs text-rose-400">Falha: {m.error}</p>}
+        <SharePanel meeting={m} onLeft={onDeleted} />
         <Diagnostics meetingId={meetingId} />
 
         {tab === "resumo" && m.status === "done" && (
@@ -388,7 +416,7 @@ function Inspector({ meetingId, onDeleted, onChanged }: { meetingId: string; onD
                       </ul>
                     )}
                   </div>
-                  <ActionItems meetingId={meetingId} m={m} onChanged={load} />
+                  <ActionItems meetingId={meetingId} m={m} onChanged={load} readOnly={!canManage} />
                 </div>
 
                 <SummaryV2 summary={summary} />
@@ -443,7 +471,7 @@ function Inspector({ meetingId, onDeleted, onChanged }: { meetingId: string; onD
   );
 }
 
-function ActionItems({ meetingId, m, onChanged }: { meetingId: string; m: MeetingDetail; onChanged: () => Promise<void> }) {
+function ActionItems({ meetingId, m, onChanged, readOnly }: { meetingId: string; m: MeetingDetail; onChanged: () => Promise<void>; readOnly: boolean }) {
   const tasks = m.summary?.tasks ?? [];
   const [pending, setPending] = useState<Record<number, boolean>>({});
   const [to, setTo] = useState("");
@@ -471,7 +499,8 @@ function ActionItems({ meetingId, m, onChanged }: { meetingId: string; m: Meetin
     setSending(true);
     try {
       const r = await api.emailTasks(meetingId, to.trim());
-      setMsg({ ok: true, text: `Tarefas enviadas para ${r.to}.` });
+      const refused = r.refused.length ? ` O servidor recusou: ${r.refused.join(", ")}.` : "";
+      setMsg({ ok: !refused, text: `Tarefas enviadas para ${r.to}.${refused}` });
       setTo("");
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Não foi possível enviar" });
@@ -491,7 +520,7 @@ function ActionItems({ meetingId, m, onChanged }: { meetingId: string; m: Meetin
             const done = pending[i] ?? !!t.done;
             return (
               <label key={i} className="flex cursor-pointer items-start gap-2.5 border-b border-white/6 pb-2 text-xs last:border-0">
-                <input type="checkbox" className="mt-0.5 accent-emerald-400" checked={done} onChange={(e) => void toggle(i, e.target.checked)} />
+                <input type="checkbox" className="mt-0.5 accent-emerald-400" checked={done} disabled={readOnly} onChange={(e) => void toggle(i, e.target.checked)} />
                 <span>
                   <span className={`block font-medium ${done ? "text-zinc-500 line-through" : "text-zinc-200"}`}>{t.description}</span>
                   <span className="mt-0.5 block text-zinc-400">
@@ -507,10 +536,12 @@ function ActionItems({ meetingId, m, onChanged }: { meetingId: string; m: Meetin
       {tasks.length > 0 && (
         <form onSubmit={send} className="mt-3 flex gap-2">
           <input
-            type="email"
+            type="text"
+            inputMode="email"
+            aria-label="Destinatários, separados por vírgula"
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            placeholder="Enviar tarefas para pessoa@empresa.com"
+            placeholder="ana@empresa.com, bia@empresa.com"
             className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
           />
           <button type="submit" disabled={sending || !to.trim()} className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs text-zinc-100 hover:bg-white/15">
@@ -524,11 +555,8 @@ function ActionItems({ meetingId, m, onChanged }: { meetingId: string; m: Meetin
 }
 
 function Diagnostics({ meetingId }: { meetingId: string }) {
-  const { user } = useAuth();
   const [data, setData] = useState<MeetingTimeline | null>(null);
   const [error, setError] = useState("");
-  if (user?.role !== "admin") return null;
-
   const load = () => {
     if (data) return;
     api
@@ -539,7 +567,7 @@ function Diagnostics({ meetingId }: { meetingId: string }) {
 
   return (
     <details className="mt-5 rounded-xl border border-white/8 bg-black/20 px-4 py-3" onToggle={(e) => (e.currentTarget.open ? load() : undefined)}>
-      <summary className="cursor-pointer text-xs font-medium text-zinc-300">Diagnóstico (administrador)</summary>
+      <summary className="cursor-pointer text-xs font-medium text-zinc-300">Diagnóstico do processamento</summary>
       {error && <p className="mt-3 text-xs text-rose-400">{error}</p>}
       {!data && !error && <p className="mt-3 text-xs text-zinc-500">Carregando…</p>}
       {data && (

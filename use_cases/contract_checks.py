@@ -56,9 +56,11 @@ _NOT_MENTIONED = re.compile(r"^\W*isso não foi mencionado[^.\n]*[.\n]", re.IGNO
 
 
 def contradicts_itself(answer: str) -> bool:
-    """§3.5/§16: abre dizendo que o assunto não foi mencionado e depois responde sobre ele."""
+    """§3.5/§16: abre dizendo que o assunto não foi mencionado e depois responde sobre ele.
+    Exceção (§21): o que vem depois é só o parágrafo rotulado como conhecimento geral."""
     m = _NOT_MENTIONED.match(answer)
-    return bool(m) and len(answer[m.end():].strip()) > 40
+    rest = answer[m.end():].strip() if m else ""
+    return len(rest) > 40 and not re.match(r"\W*conhecimento geral\W*:", rest, re.IGNORECASE)
 
 
 def check_answer(answer: str, context: str, question: str = "") -> list[str]:

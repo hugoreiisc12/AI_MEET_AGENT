@@ -9,6 +9,7 @@ const AuthScreens = lazy(() => import("./pages/AuthScreens"));
 const StudioPage = lazy(() => import("./pages/StudioPage"));
 const RecordingsPage = lazy(() => import("./pages/RecordingsPage"));
 const ObservabilityPage = lazy(() => import("./pages/ObservabilityPage"));
+const SchedulePage = lazy(() => import("./pages/SchedulePage"));
 const AccountPage = lazy(() => import("./pages/AccountPage"));
 
 const fallback = (
@@ -53,8 +54,6 @@ export default function App() {
     navigate("/estudio", { replace: true });
   };
 
-  const canObserve = !loginRequired || user?.role === "admin";
-
   return (
     <AppShell onLogout={() => void logout()}>
       <Suspense fallback={<div className="flex justify-center py-20"><Spinner /></div>}>
@@ -63,7 +62,8 @@ export default function App() {
         <Route path="/estudio" element={<StudioPage />} />
         <Route path="/gravacoes" element={<RecordingsPage />} />
         <Route path="/gravacoes/:id" element={<RecordingsPage />} />
-        <Route path="/observabilidade" element={canObserve ? <ObservabilityPage /> : <Navigate to="/estudio" replace />} />
+        <Route path="/observabilidade" element={<ObservabilityPage />} />
+        <Route path="/agendador" element={<SchedulePage />} />
         <Route path="/reunioes/:id" element={<LegacyMeetingRedirect />} />
         <Route path="/reunioes" element={<Navigate to="/gravacoes" replace />} />
         <Route path="/chat" element={<Navigate to="/gravacoes" replace />} />

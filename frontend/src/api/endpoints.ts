@@ -2,7 +2,7 @@ import { request, jsonBody, downloadBlob, streamLines } from "./client";
 import type {
   AppMode,
   BotStatus, CalendarEvent, ChatReply, Config, MeetingDetail, MeetingStatusInfo,
-  LiveTranscript, MeetingTimeline, MemoryNote, ObservabilitySummary, Session, SessionResponse, User, UploadResponse,
+  CalendarLink, CalendarProvider, Guest, MeetingProcessing, ScheduleItem, LiveTranscript, MeetingTimeline, MemoryNote, ObservabilitySummary, Session, SessionResponse, User, UploadResponse,
 } from "./types";
 
 export const api = {
@@ -42,7 +42,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
     }),
   emailTasks: (id: string, to: string) =>
-    request<{ ok: boolean; to: string }>(`/meetings/${id}/tasks/email`, jsonBody({ to })),
+    request<{ ok: boolean; to: string; refused: string[] }>(`/meetings/${id}/tasks/email`, jsonBody({ to })),
   upload: (title: string, file: File) => {
     const form = new FormData();
     form.append("title", title);
@@ -75,6 +75,22 @@ export const api = {
   downloadDocument: (id: string, actionId: string, filename: string) =>
     downloadBlob(`/meetings/${id}/actions/${actionId}/document`, filename),
 
+  guests: (id: string) => request<Guest[]>(`/meetings/${id}/share`),
+  share: (id: string, email: string) => request<Guest>(`/meetings/${id}/share`, jsonBody({ email })),
+  unshare: (id: string, userId: string) => request<void>(`/meetings/${id}/share/${userId}`, { method: "DELETE" }),
+
+  schedule: () => request<ScheduleItem[]>("/schedule/"),
+  addSchedule: (title: string, meeting_url: string, start: string) =>
+    request<ScheduleItem>("/schedule/", jsonBody({ title, meeting_url, start })),
+  setScheduleEnabled: (id: string, enabled: boolean) =>
+    request<ScheduleItem>(`/schedule/${id}`, { ...jsonBody({ enabled }), method: "PATCH" }),
+  deleteSchedule: (id: string) => request<void>(`/schedule/${id}`, { method: "DELETE" }),
+  calendarLinks: () => request<CalendarLink[]>("/schedule/calendars"),
+  connectCalendar: (provider: CalendarProvider, url: string) =>
+    request<CalendarLink>(`/schedule/calendars/${provider}`, { ...jsonBody({ url }), method: "PUT" }),
+  disconnectCalendar: (provider: CalendarProvider) =>
+    request<void>(`/schedule/calendars/${provider}`, { method: "DELETE" }),
+
   botStatus: () => request<BotStatus>("/bot/status"),
   botSetup: () => request<BotStatus>("/bot/setup", { method: "POST" }),
   calendar: (limit = 6) => request<CalendarEvent[]>(`/calendar/events?limit=${limit}`),
@@ -83,6 +99,7 @@ export const api = {
   deleteMemory: (id: string) => request<void>(`/memory/${id}`, { method: "DELETE" }),
 
   observabilitySummary: () => request<ObservabilitySummary>("/observability/summary"),
+  meetingsProcessing: () => request<MeetingProcessing[]>("/observability/meetings"),
   meetingTimeline: (id: string) => request<MeetingTimeline>(`/observability/meetings/${id}`),
   observabilityLogs: (params: Record<string, string>) => {
     const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();

@@ -1,3 +1,4 @@
+
 # Meet Agent
 
 Bot que entra em reuniões (Google Meet; Teams e Zoom em validação), grava o áudio, transcreve,
@@ -17,7 +18,7 @@ Interface / API ──► fila "bot" ──► container do bot ──► Chromi
 ```
 
 - O agente (resumo e chat) é um grafo LangGraph regido pelas variantes de contrato em
-  `SPEC_CONTRACT_V2.md`: cada resposta do chat é conferida contra regras do contrato antes de
+  `SPEC_CONTRACT.md`: cada resposta do chat é conferida contra regras do contrato antes de
   chegar ao usuário (ADR-014).
   As decisões saem classificadas: aprovada, proposta, pendente etc.
 - Um único pipeline (`use_cases/process_meeting.py`) faz áudio → transcrição → resumo e grava o
@@ -30,7 +31,7 @@ Interface / API ──► fila "bot" ──► container do bot ──► Chromi
 | `domain/` | Entidades e interfaces (portas) |
 | `use_cases/` | Regras: pipeline, resumo, chat, alinhamento de falantes |
 | `infrastructure/` | Whisper, LLM, repositórios, bot (`recorder/`), e-mail, exportação, agenda |
-| `frontend/` | Interface (React/Vite): login, Estúdio, Gravações, Observabilidade, Minha conta |
+| `frontend/` | Interface (React/Vite): login, Estúdio, Gravações, Agendador, Observabilidade, Minha conta |
 | `presentation/` | `container.py` (composição dos serviços e casos de uso) |
 | `api/` | FastAPI |
 | `worker/` | Tasks Celery |
@@ -149,8 +150,9 @@ python -m infrastructure.recorder.run_bot --url "https://meet.google.com/xxx-xxx
 ```
 
 O admin troca entre solo e colaborativo pelo botão da barra lateral (rota `POST /admin/mode`). Vale
-só com um processo da API (`API_WORKERS=1`) e não sobrevive a reiniciar; no compose (`API_WORKERS=2`)
-troque o `APP_MODE` no `.env`. As contas de um modo não valem no outro.
+só com um processo da API (`API_WORKERS=1`) e não sobrevive a reiniciar. No Docker o botão não aparece:
+o `docker-compose.yml` fixa o colaborativo com dois processos, acima do `.env`, e a imagem da API não tem
+o navegador de que o bot precisa no solo. As contas de um modo não valem no outro.
 
 ## Interface (frontend/)
 
@@ -179,6 +181,8 @@ próprias reuniões) ou `X-API-Key` (chave de serviço, vê tudo).
 | `POST /auth/logout`, `GET /auth/me` | Encerra a sessão; usuário atual |
 | `GET/DELETE /auth/sessions` | Minhas sessões; encerra uma ou todas as outras |
 | `POST /auth/password`, `/password/forgot`, `/password/reset` | Troca de senha e recuperação por código no e-mail |
+| `GET/POST /schedule/`, `PUT /schedule/calendars/{google,outlook}` | Agendador do bot e agendas ligadas por link iCal (ADR-023) |
+| `GET/POST/DELETE /meetings/{id}/share` | Convidar outra conta para ler e perguntar |
 | `GET /admin/users`, `POST /admin/sessions/purge` | Só admin (a primeira conta): usuários e limpeza de sessões |
 | `GET /config` | O que está ligado: cadastro, e-mail, agenda, plataformas (sem autenticação) |
 | `GET /health` | Confere banco e fila; 503 se algum não responde |
@@ -256,7 +260,7 @@ O chat considera as decisões e tarefas abertas das suas outras reuniões ligada
 
 ## Observabilidade
 
-Para o admin: página **Observabilidade** da interface, o **Diagnóstico** de cada reunião em Gravações e a API `/observability` (`summary`,
+Cada usuário vê a saúde do sistema e as próprias reuniões; o admin vê tudo. Página **Observabilidade** da interface, o **Diagnóstico** de cada reunião em Gravações e a API `/observability` (`summary`,
 `metrics` no formato Prometheus, `logs` com filtros, `meetings/{id}` com a linha do tempo de uma
 reunião em todos os serviços). Detalhes na ADR-019.
 

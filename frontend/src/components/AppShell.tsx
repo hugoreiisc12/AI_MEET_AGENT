@@ -22,13 +22,11 @@ export default function AppShell({ children, onLogout }: { children: ReactNode; 
 
   useEffect(() => setOpen(false), [location.pathname]);
 
-  // Observabilidade vale no modo solo (a API a libera sem login) e para o administrador no colaborativo.
   const nav: NavItem[] = [
     { to: "/estudio", label: "Estúdio Ao Vivo", title: "Estúdio Ao Vivo", subtitle: "Credenciamento do bot, andamento da reunião, transcrição ao vivo e chat com o agente" },
     { to: "/gravacoes", label: "Gravações", title: "Gravações", subtitle: "Biblioteca de sessões, transcrições indexadas, decisões e chat do agente" },
-    ...(!loginRequired || isAdmin
-      ? [{ to: "/observabilidade", label: "Observabilidade", title: "Observabilidade", subtitle: "Métricas e logs de todos os serviços, guardados no Redis" }]
-      : []),
+    { to: "/agendador", label: "Agendador", title: "Agendador do bot", subtitle: "O bot entra sozinho no horário: marque reuniões ou ligue o Google Calendar e o Outlook" },
+    { to: "/observabilidade", label: "Observabilidade", title: "Observabilidade", subtitle: isAdmin ? "Métricas e logs de todos os serviços e de todas as reuniões" : "Saúde do Meet Agent e o processamento das suas reuniões" },
   ];
   // Minha conta não fica no menu: abre pelo bloco do usuário, na barra lateral.
   const activeIndex = nav.findIndex((n) => location.pathname.startsWith(n.to));
@@ -179,11 +177,11 @@ export default function AppShell({ children, onLogout }: { children: ReactNode; 
 }
 
 function ModeSwitch() {
-  const { user, mode, signOut, reloadConfig } = useAuth();
+  const { user, config, mode, signOut, reloadConfig } = useAuth();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  if (user?.role !== "admin") return null;
+  if (user?.role !== "admin" || !config?.can_switch_mode) return null;
 
   const target = mode === "solo" ? "collab" : "solo";
   const targetLabel = target === "collab" ? "colaborativo" : "solo";

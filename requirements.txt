@@ -119,6 +119,10 @@ huggingface-hub==2.4.0
     # via
     #   faster-whisper
     #   tokenizers
+icalendar==7.3.3
+    # via
+    #   recurring-ical-events
+    #   x-wr-timezone
 idna==3.20
     # via
     #   anyio
@@ -225,7 +229,10 @@ pymongo==4.20.0
 pyparsing==3.3.3
     # via httplib2
 python-dateutil==2.9.0.post0
-    # via celery
+    # via
+    #   celery
+    #   icalendar
+    #   recurring-ical-events
 python-docx==1.2.0
     # via -r requirements.in
 python-dotenv==1.2.4
@@ -239,6 +246,8 @@ pyyaml==6.0.3
     #   ctranslate2
     #   huggingface-hub
     #   langchain-core
+recurring-ical-events==3.10.3
+    # via -r requirements.in
 redis==8.1.0
     # via -r requirements.in
 requests==2.34.2
@@ -279,6 +288,7 @@ typing-extensions==4.16.0
     #   fastapi
     #   httpx2
     #   huggingface-hub
+    #   icalendar
     #   langchain-core
     #   langchain-protocol
     #   langsmith
@@ -295,6 +305,11 @@ typing-inspection==0.4.5
     #   fastapi
     #   pydantic
     #   pydantic-settings
+tzdata==2026.6
+    # via
+    #   icalendar
+    #   recurring-ical-events
+    #   x-wr-timezone
 tzlocal==5.4.5
     # via celery
 uritemplate==4.2.0
@@ -318,6 +333,8 @@ websockets==17.4
     # via
     #   langgraph-sdk
     #   langsmith
+x-wr-timezone==3.0.0
+    # via recurring-ical-events
 xxhash==4.1.0
     # via
     #   langgraph

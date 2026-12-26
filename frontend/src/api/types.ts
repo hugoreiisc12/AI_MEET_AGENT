@@ -26,6 +26,7 @@ export type AppMode = "solo" | "collab";
 
 export interface Config {
   mode: AppMode;
+  can_switch_mode: boolean;
   login_enabled: boolean;
   registration_open: boolean;
   email_enabled: boolean;
@@ -65,6 +66,9 @@ export interface ChatAction {
   status: string;
   title?: string;
   to?: string[];
+  cc?: string[];
+  refused?: string[];
+  author_id?: string;
   subject?: string;
   body?: string;
   filename?: string;
@@ -77,9 +81,14 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   action?: ChatAction | null;
+  author_id?: string;
+  author?: string;
 }
 
 export interface MeetingStatusInfo {
+  access: "owner" | "shared" | "admin";
+  owner_name?: string;
+  is_shared?: boolean;
   meeting_id: string;
   title: string;
   status: MeetingStatus;
@@ -122,6 +131,42 @@ export interface CalendarEvent {
   participants?: unknown[];
 }
 
+export type CalendarProvider = "google" | "outlook";
+
+export interface ScheduleItem {
+  id: string;
+  title: string;
+  meeting_url: string;
+  start: string;
+  origin: "manual" | CalendarProvider;
+  status: "scheduled" | "sending" | "sent" | "missed" | "error" | "canceled";
+  error: string;
+  meeting_id: string;
+}
+
+export interface CalendarLink {
+  provider: CalendarProvider;
+  last_sync: string;
+  error: string;
+}
+
+export interface Guest {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface MeetingProcessing {
+  meeting_id: string;
+  title: string;
+  status: MeetingStatus;
+  error: string;
+  owner_name: string;
+  started_at: string;
+  duration_minutes: number;
+  metrics: Record<string, number>;
+}
+
 export interface LiveTranscript {
   meeting_id: string;
   status: MeetingStatus;
@@ -150,17 +195,19 @@ export interface MeetingTimeline {
   logs: Record<string, string>[];
 }
 
+/** `scope` "user": sem contas, tráfego, e-mails, documentos e disco (só o administrador os recebe). */
 export interface ObservabilitySummary {
+  scope: "user" | "all";
   generated_at: string;
   workers: Record<string, string>;
   bot: { status?: string };
   llm: { status?: string; model?: string };
-  disk: { free_gb: number; used_pct: number };
+  disk?: { free_gb: number; used_pct: number };
   meetings_by_status: Record<string, number>;
-  accounts: { users?: number };
-  http: Record<string, number>;
-  emails: Record<string, number>;
-  documents: Record<string, number>;
+  accounts?: { users?: number };
+  http?: Record<string, number>;
+  emails?: Record<string, number>;
+  documents?: Record<string, number>;
   queues: Record<string, number>;
   agent_memory?: {
     answers_by_path: Record<string, number>;

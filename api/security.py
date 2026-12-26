@@ -2,7 +2,7 @@
 
 Duas credenciais abrem as rotas de reunião:
 - `Authorization: Bearer <token>` — sessão de um usuário (POST /auth/login). Ele
-  enxerga só as próprias reuniões.
+  enxerga as próprias reuniões e as compartilhadas com ele; o administrador, todas.
 - `X-API-Key` — chave de serviço, para scripts e integrações. Enxerga tudo.
 
 `/capture/*` usa um token por sessão de gravação, derivado da chave: o navegador
@@ -39,8 +39,17 @@ class Principal:
 
     @property
     def owner_id(self) -> Optional[str]:
-        """Filtro de dono para as reuniões: None = sem restrição."""
+        """Dono do que esta pessoa cria (reunião, nota, agendamento). None = chave de serviço."""
         return self.user.id if self.user else None
+
+    @property
+    def scope_id(self) -> Optional[str]:
+        """Filtro de leitura das reuniões: None = todas (administrador e chave de serviço)."""
+        return None if self.user is None or self.user.is_admin else self.user.id
+
+    def manages(self, meeting) -> bool:
+        """Pode alterar, apagar e compartilhar: o dono e o administrador. Convidado só lê e pergunta."""
+        return self.scope_id is None or meeting.owner_id == self.scope_id
 
 
 def capture_token(session: str, api_key: str) -> str:

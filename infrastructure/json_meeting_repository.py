@@ -18,7 +18,18 @@ class JsonMeetingRepository(IMeetingRepository):
         data = meeting_to_dict(meeting)
         stored = self._raw(meeting.id)  # a conversa gravada prevalece: só o chat escreve nela
         data["chat_history"] = stored.get("chat_history", []) if stored else []
+        data["shared_with"] = stored.get("shared_with", []) if stored else []  # só set_share escreve
         self._write(meeting.id, data)
+
+    def set_share(self, meeting_id: str, user_id: str, shared: bool) -> None:
+        data = self._raw(meeting_id)
+        if data is not None:
+            others = [u for u in data.get("shared_with", []) if u != user_id]
+            data["shared_with"] = [*others, user_id] if shared else others
+            self._write(meeting_id, data)
+
+    def shared_with_user(self, user_id: str) -> list[Meeting]:
+        return [m for m in self.list_all() if user_id in m.shared_with]
 
     def append_chat(self, meeting_id: str, messages: list[dict]) -> None:
         data = self._raw(meeting_id)

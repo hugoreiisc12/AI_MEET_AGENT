@@ -999,3 +999,28 @@ Métricas do caminho das respostas só no collab (as métricas do sistema já de
 **Reverte-se assim.** Flag `MEMORY_V2=false` volta ao caminho atual (`select_relevant` + ADR-020); as
 coleções novas podem ser apagadas sem afetar reuniões e resumos.
 
+## ADR-023 — Agendador do bot, reuniões compartilhadas e acesso do administrador (2026-12-26)
+
+**Decisão.**
+- **Agendador** (`use_cases/bot_schedule.py`): agendamentos em `schedules` (Mongo) ou `data/schedules.json`
+  (solo). Dois laços em cada processo da API: um envia o que está na hora, outro relê as agendas a cada 5 min.
+  A mudança `scheduled → sending` é atômica no armazenamento, então vários processos não mandam dois bots. Bot
+  fora do ar: tenta de novo até 10 min depois do horário.
+- **Google Calendar e Outlook pelo link iCal secreto**, por usuário, em vez de OAuth. OAuth exigiria registrar um
+  aplicativo no Google e outro na Microsoft (com aprovação do administrador em muitas empresas). Só abre endereços
+  das duas agendas, inclusive nos redirecionamentos. O link é guardado em texto no banco, que só responde nesta
+  máquina, e nunca sai em resposta, erro ou log.
+- **Compartilhar**: `Meeting.shared_with`. O convidado lê e pergunta; alterar, apagar, limpar e convidar ficam
+  com o dono e o administrador. A conversa é uma só, com o nome de quem perguntou. O agente não leva ao convidado
+  notas nem outras reuniões do dono; em conversa compartilhada, outra reunião só entra se quem pergunta pedir.
+- **Administrador** lê e altera as reuniões de todas as contas (`Principal.scope_id`); o que ele cria é dele.
+- **Observabilidade** para todos: o usuário vê a saúde do sistema e as reuniões dele; contas, tráfego, disco,
+  Prometheus e logs dos serviços continuam só do administrador.
+- **Contrato** §21 (qualquer complexidade; conhecimento geral em parágrafo rotulado) e §22 (perfil profissional
+  com evidências contadas pelo sistema, sem diagnóstico de personalidade).
+- **E-mail**: os destinatários saem do texto do usuário, não da lista que o modelo devolve; uma mensagem só, com
+  Para e Cc, entregue a todos.
+
+**Limites conhecidos.** O Outlook pode levar horas para atualizar o link publicado, e a empresa pode ter desligado a
+publicação: aí só com OAuth. Um worker de bot grava uma reunião por vez: duas no mesmo horário exigem outro bot.
+Perfis juntam pessoas pelo nome. Agendamento à mão não se repete (recorrência vem da agenda).

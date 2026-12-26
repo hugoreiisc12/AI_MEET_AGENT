@@ -20,12 +20,14 @@ class MongoMeetingRepository(IMeetingRepository):
             self._col.create_index([("owner_id", 1), ("started_at", -1)])
             self._col.create_index("meeting_url")
             self._col.create_index("source_id")
+            self._col.create_index("shared_with")
             # Posição na fila (ADR-015): consultada a cada atualização de status; só as que esperam.
             self._col.create_index("queue", partialFilterExpression={"queue": {"$gt": ""}})
             self._indexed = True
         doc = meeting_to_dict(meeting)
         doc.pop("id")
         doc.pop("chat_history")  # só o chat escreve a conversa (append_chat / set_chat_history)
+        doc.pop("shared_with")   # só set_share escreve os convites
         self._col.update_one({"_id": meeting.id}, {"$set": doc}, upsert=True)
 
     def append_chat(self, meeting_id: str, messages: list[dict]) -> None:
@@ -33,6 +35,12 @@ class MongoMeetingRepository(IMeetingRepository):
 
     def set_chat_history(self, meeting_id: str, chat_history: list[dict]) -> None:
         self._col.update_one({"_id": meeting_id}, {"$set": {"chat_history": chat_history}})
+
+    def set_share(self, meeting_id: str, user_id: str, shared: bool) -> None:
+        self._col.update_one({"_id": meeting_id}, {"$addToSet" if shared else "$pull": {"shared_with": user_id}})
+
+    def shared_with_user(self, user_id: str) -> list[Meeting]:
+        return self.find_by(shared_with=user_id)  # no Mongo, igualdade casa com um elemento da lista
 
     def find_by_id(self, meeting_id: str) -> Optional[Meeting]:
         doc = self._col.find_one({"_id": meeting_id})

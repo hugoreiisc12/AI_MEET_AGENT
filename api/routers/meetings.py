@@ -1,6 +1,7 @@
 import re
 import uuid
 from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse
@@ -16,23 +17,31 @@ from infrastructure.email.email_sender import EmailSender
 from infrastructure.exporters.markdown_exporter import MarkdownExporter
 from infrastructure.transcriber.live_transcript import read_partial
 from presentation.container import BotNotReady, MeetingInProgress, get_container
+from use_cases.email_recipients import find_emails
 
 router = APIRouter()
 _NOT_FOUND = {404: {"description": "Reunião não existe ou é de outro usuário"}}
 
 
-def _meeting(meeting_id: str, principal: Principal) -> Meeting:
-    meeting = get_container().meeting_for(meeting_id, principal.owner_id)
+_GUEST = {403: {"description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"}}
+
+
+def _meeting(meeting_id: str, principal: Principal, manage: bool = False) -> Meeting:
+    meeting = get_container().meeting_for(meeting_id, principal.scope_id)
     if meeting is None:
         raise HTTPException(404, "Reunião não encontrada")
+    if manage and not principal.manages(meeting):
+        raise HTTPException(403, "Só quem gravou a reunião pode fazer isso")
     return meeting
 
 
 @router.get("/", response_model=list[MeetingStatusResponse], summary="Lista as reuniões do usuário")
 def list_meetings(principal: Principal = Depends(current_principal)):
-    """Da mais recente para a mais antiga, sem resumo nem transcrição."""
-    meetings = get_container().meetings_of(principal.owner_id)
-    return [_to_response(m, with_summary=False) for m in meetings]
+    """As suas e as compartilhadas com você; o administrador recebe as de todas as contas. Da mais
+    recente para a mais antiga, sem resumo nem transcrição."""
+    names: dict[str, str] = {}
+    return [_to_response(m, principal, with_summary=False, names=names)
+            for m in get_container().meetings_of(principal.scope_id)]
 
 
 AUDIO_SUFFIXES = {".wav", ".mp3", ".m4a", ".webm", ".ogg", ".flac", ".mp4", ".aac"}
@@ -115,7 +124,7 @@ def send_bot(body: SendBotRequest, principal: Principal = Depends(rate_limited))
 def get_meeting(meeting_id: str, principal: Principal = Depends(current_principal)):
     m = _meeting(meeting_id, principal)
     return MeetingDetailResponse(
-        **_to_response(m, with_summary=True).model_dump(),
+        **_to_response(m, principal, with_summary=True).model_dump(),
         transcript=m.transcript_formatted or m.transcript_text,
         chat_history=m.chat_history,
         has_audio=bool(m.audio_path and Path(m.audio_path).exists()),
@@ -123,20 +132,20 @@ def get_meeting(meeting_id: str, principal: Principal = Depends(current_principa
 
 
 @router.delete("/{meeting_id}", status_code=204, summary="Apaga a reunião e a gravação",
-               responses={**_NOT_FOUND, 409: {"description": "Reunião em andamento"}})
+               responses={**_GUEST, **_NOT_FOUND, 409: {"description": "Reunião em andamento"}})
 def delete_meeting(meeting_id: str, principal: Principal = Depends(current_principal)):
     """A gravação continua em disco se a reunião de outro usuário ainda a usa."""
     try:
-        get_container().delete_meeting(_meeting(meeting_id, principal))
+        get_container().delete_meeting(_meeting(meeting_id, principal, manage=True))
     except MeetingInProgress:
         raise HTTPException(409, "Reunião em andamento: espere terminar para apagar.")
 
 
 @router.post("/{meeting_id}/process", response_model=UploadResponse, summary="Reprocessa o áudio já gravado",
-             responses={**_NOT_FOUND, 409: {"description": "Reunião sem áudio gravado"}})
+             responses={**_GUEST, **_NOT_FOUND, 409: {"description": "Reunião sem áudio gravado"}})
 def reprocess(meeting_id: str, principal: Principal = Depends(current_principal)):
     """Refaz transcrição e resumo (após erro, ou se o bot caiu no meio)."""
-    meeting = _meeting(meeting_id, principal)
+    meeting = _meeting(meeting_id, principal, manage=True)
     if not meeting.audio_path or not Path(meeting.audio_path).exists():
         raise HTTPException(409, "Reunião sem áudio gravado")
     get_container().enqueue_processing(meeting_id, meeting.audio_path, meeting.title)
@@ -150,7 +159,7 @@ def reprocess(meeting_id: str, principal: Principal = Depends(current_principal)
 def get_status(meeting_id: str, principal: Principal = Depends(current_principal)):
     """Leve, para consultar a cada poucos segundos enquanto status não for `done` ou `error`."""
     meeting = _meeting(meeting_id, principal)
-    response = _to_response(meeting, with_summary=True)
+    response = _to_response(meeting, principal, with_summary=True)
     container = get_container()
     response.queue_position = container.queue_position(meeting)
     prog = container.progress(meeting)
@@ -185,11 +194,11 @@ def get_live_transcript(meeting_id: str, principal: Principal = Depends(current_
 
 
 @router.post("/{meeting_id}/resume", response_model=UploadResponse, summary="Retoma uma reunião travada",
-             responses={**_NOT_FOUND, 409: {"description": "A reunião não está parada numa etapa"}})
+             responses={**_GUEST, **_NOT_FOUND, 409: {"description": "A reunião não está parada numa etapa"}})
 def resume(meeting_id: str, principal: Principal = Depends(current_principal)):
     """Para quando /status vier com `stalled: true` (um worker morreu no meio): recomeça a etapa
     em que parou. Seguro de repetir: as etapas são idempotentes."""
-    meeting = _meeting(meeting_id, principal)
+    meeting = _meeting(meeting_id, principal, manage=True)
     try:
         get_container().resume(meeting)
     except ValueError as exc:
@@ -201,16 +210,17 @@ class TaskDoneRequest(BaseModel):
     done: bool
 
 
-@router.patch("/{meeting_id}/tasks/{index}", response_model=MeetingStatusResponse, responses=_NOT_FOUND,
-              summary="Marca ou desmarca uma tarefa")
+@router.patch("/{meeting_id}/tasks/{index}", response_model=MeetingStatusResponse,
+              responses={**_GUEST, **_NOT_FOUND}, summary="Marca ou desmarca uma tarefa")
 def set_task_done(meeting_id: str, index: int, body: TaskDoneRequest,
                   principal: Principal = Depends(current_principal)):
     """`index` é a posição da tarefa em `summary.tasks`, a partir de 0."""
+    _meeting(meeting_id, principal, manage=True)
     try:
-        meeting = get_container().set_task_done(meeting_id, index, body.done, principal.owner_id)
+        meeting = get_container().set_task_done(meeting_id, index, body.done, principal.scope_id)
     except LookupError as exc:
         raise HTTPException(404, str(exc))
-    return _to_response(meeting, with_summary=True)
+    return _to_response(meeting, principal, with_summary=True)
 
 
 @router.get("/{meeting_id}/export.md", response_class=PlainTextResponse, responses=_NOT_FOUND,
@@ -221,28 +231,91 @@ def export_markdown(meeting_id: str, principal: Principal = Depends(current_prin
 
 
 class EmailTasksRequest(BaseModel):
-    to: str
+    to: list[str] | str = Field(description="Um ou mais endereços (lista, ou texto separado por vírgula)")
 
 
 class EmailTasksResponse(BaseModel):
     ok: bool
     to: str
+    refused: list[str] = Field([], description="Endereços que o servidor de e-mail recusou")
 
 
 @router.post("/{meeting_id}/tasks/email", response_model=EmailTasksResponse, summary="Envia as tarefas por e-mail",
              responses={**_NOT_FOUND, 409: {"description": "SMTP não configurado ou reunião sem tarefas"}})
 def email_tasks(meeting_id: str, body: EmailTasksRequest, principal: Principal = Depends(current_principal)):
     meeting = _meeting(meeting_id, principal)
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", body.to):
-        raise HTTPException(422, "E-mail inválido")
+    typed = body.to if isinstance(body.to, str) else ",".join(body.to)
+    parts = [p for p in re.split(r"[\s,;]+", typed) if p]
+    invalid = [p for p in parts if find_emails(p) != [p.lower()]]
+    if not parts or invalid:
+        raise HTTPException(422, "E-mail inválido" + (f": {', '.join(invalid)}" if invalid else ""))
+    to = find_emails(" ".join(parts))
     try:
-        EmailSender().send_tasks_email(body.to, meeting)
+        refused = EmailSender().send_tasks_email(to, meeting) or []
     except RuntimeError as exc:  # SMTP desligado ou reunião sem tarefas
         raise HTTPException(409, str(exc))
-    return {"ok": True, "to": body.to}
+    return {"ok": True, "to": ", ".join(a for a in to if a not in refused), "refused": refused}
 
 
-def _to_response(m: Meeting, with_summary: bool) -> MeetingStatusResponse:
+# ── Compartilhar (ADR-023) ────────────────────────────────────────────
+
+class GuestSchema(BaseModel):
+    id: str
+    name: str
+    email: str
+
+
+class ShareRequest(BaseModel):
+    email: str = Field(description="E-mail da conta de quem vai receber acesso")
+
+
+@router.get("/{meeting_id}/share", response_model=list[GuestSchema], responses={**_GUEST, **_NOT_FOUND},
+            summary="Quem foi convidado para esta reunião")
+def list_guests(meeting_id: str, principal: Principal = Depends(current_principal)):
+    meeting = _meeting(meeting_id, principal, manage=True)
+    users = [get_container().auth.by_id(uid) for uid in meeting.shared_with]
+    return [GuestSchema(id=u.id, name=u.name, email=u.email) for u in users if u]
+
+
+@router.post("/{meeting_id}/share", response_model=GuestSchema, status_code=201, summary="Convida um usuário",
+             responses={**_GUEST, 404: {"description": "Reunião não existe, ou não há conta com este e-mail"},
+                        409: {"description": "A pessoa já é a dona da reunião"}, **_TOO_MANY})
+def share_meeting(meeting_id: str, body: ShareRequest, principal: Principal = Depends(rate_limited)):
+    """O convidado passa a ver a reunião inteira (resumo, transcrição e a conversa já feita) e a
+    perguntar ao agente nela. Não vê suas outras reuniões. Os dois precisam ter conta."""
+    meeting = _meeting(meeting_id, principal, manage=True)
+    guest = get_container().auth.by_email(body.email)
+    if guest is None:
+        raise HTTPException(404, "Não há conta com este e-mail. A pessoa precisa se cadastrar primeiro.")
+    if guest.id == meeting.owner_id:
+        raise HTTPException(409, "Esta pessoa já é a dona da reunião")
+    get_container().repository.set_share(meeting_id, guest.id, True)
+    return GuestSchema(id=guest.id, name=guest.name, email=guest.email)
+
+
+@router.delete("/{meeting_id}/share/{user_id}", status_code=204, responses={**_GUEST, **_NOT_FOUND},
+               summary="Tira o acesso de um convidado (ou sai da reunião)")
+def unshare_meeting(meeting_id: str, user_id: str, principal: Principal = Depends(current_principal)):
+    _meeting(meeting_id, principal, manage=user_id != principal.owner_id)  # o convidado pode sair sozinho
+    get_container().repository.set_share(meeting_id, user_id, False)
+
+
+def _access(m: Meeting, principal: Principal) -> str:
+    if principal.user is None or m.owner_id == principal.user.id:
+        return "owner"
+    return "admin" if principal.user.is_admin else "shared"
+
+
+def _owner_name(m: Meeting, names: dict[str, str]) -> str:
+    if m.owner_id not in names:
+        user = get_container().auth.by_id(m.owner_id) if m.owner_id else None
+        names[m.owner_id] = user.name if user else ""
+    return names[m.owner_id]
+
+
+def _to_response(m: Meeting, principal: Principal, with_summary: bool,
+                 names: Optional[dict[str, str]] = None) -> MeetingStatusResponse:
+    access = _access(m, principal)
     summary = None
     if with_summary and m.summary:
         summary = SummarySchema(
@@ -265,6 +338,9 @@ def _to_response(m: Meeting, with_summary: bool) -> MeetingStatusResponse:
         status=m.status,
         error=m.error,
         title=m.title,
+        access=access,
+        owner_name="" if access == "owner" else _owner_name(m, {} if names is None else names),
+        is_shared=bool(m.shared_with),
         platform=m.platform,
         started_at=m.started_at,
         duration_minutes=m.duration_minutes,

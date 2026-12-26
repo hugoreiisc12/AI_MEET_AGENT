@@ -6,6 +6,8 @@ langgraph>=1.0
 google-auth>=2.0
 google-auth-oauthlib>=1.0
 google-api-python-client>=2.0
+# Agendador: lê o link iCal do Google Calendar e do Outlook (expande as recorrências)
+recurring-ical-events>=3.0
 
 # Config / infra
 pydantic-settings>=2.0

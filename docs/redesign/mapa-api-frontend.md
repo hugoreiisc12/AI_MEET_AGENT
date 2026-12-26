@@ -32,8 +32,11 @@ cada pedido leva `Authorization: Bearer <token>` da sessão.
 | `POST /meetings/{id}/chat` · `DELETE /meetings/{id}/chat` | Estúdio (orbe) e Gravações → Chat do agente |
 | `POST /meetings/{id}/actions/{aid}/send` · `.../cancel` · `GET .../document` | Chat → e-mail preparado e documento gerado |
 | `GET /memory/` · `DELETE /memory/{note_id}` | Minha conta → Memória do agente |
-| `GET /observability/summary` · `GET /observability/logs` | Observabilidade (só admin) |
-| `GET /observability/meetings/{id}` | Gravações → Diagnóstico (só admin) |
+| `GET /observability/summary` · `GET /observability/logs` | Observabilidade (usuário: só o dele; admin: tudo) |
+| `GET /observability/meetings/{id}` | Gravações → Diagnóstico |
+| `GET /observability/meetings` | Observabilidade → Suas reuniões |
+| `/schedule/*` | Agendador |
+| `/meetings/{id}/share` | Gravações → Compartilhar |
 
 ## Fora da interface, de propósito
 
@@ -50,5 +53,6 @@ cada pedido leva `Authorization: Bearer <token>` da sessão.
 | (sem sessão) | Login AI MEET com o robô 3D: entrar, criar conta, esqueci a senha |
 | `/estudio` | Bot, upload (solo), status da reunião, transcrição ao vivo, chat |
 | `/gravacoes`, `/gravacoes/:id` (`?aba=chat`) | Biblioteca, inspetor, chat completo, diagnóstico |
-| `/observabilidade` | Painel do admin |
+| `/observabilidade` | Saúde do sistema e reuniões (admin: todas as contas) |
+| `/agendador` | Agendamentos e agendas ligadas |
 | `/conta` | Minha conta (abre pelo nome do usuário na barra lateral) |

@@ -20,6 +20,12 @@ _llm_slots = threading.BoundedSemaphore(get_settings().chat_max_concurrent)
 _WAIT_S = 60  # cada espera ocupa uma thread do pool da API (40 por processo)
 
 
+def _asker(principal: Principal) -> dict:
+    """Quem pergunta: numa reunião compartilhada (ou aberta pelo admin) não é o dono."""
+    u = principal.user
+    return {"asker_id": u.id, "asker_name": u.name, "sees_all": u.is_admin} if u else {}
+
+
 @router.post("/{meeting_id}/chat", response_model=ChatResponse, summary="Pergunta sobre a reunião", responses={
     404: {"description": "Reunião não existe ou é de outro usuário"},
     422: {"description": "Reunião ainda não foi transcrita"},
@@ -33,7 +39,7 @@ def chat(meeting_id: str, body: ChatRequest, principal: Principal = Depends(rate
     e-mail (só para endereços escritos pelo usuário) que espera POST .../actions/{id}/send;
     "gere um PDF/Word da ata" gera o arquivo, baixado em GET .../actions/{id}/document."""
     container = get_container()
-    meeting = container.meeting_for(meeting_id, principal.owner_id)
+    meeting = container.meeting_for(meeting_id, principal.scope_id)
 
     if not meeting:
         raise HTTPException(404, "Reunião não encontrada")
@@ -46,7 +52,7 @@ def chat(meeting_id: str, body: ChatRequest, principal: Principal = Depends(rate
                             headers={"Retry-After": "30"})
     try:
         result = container.chat_with_meeting.execute(
-            ChatWithMeetingInput(meeting=meeting, question=body.question, history=history)
+            ChatWithMeetingInput(meeting=meeting, question=body.question, history=history, **_asker(principal))
         )
     finally:
         _llm_slots.release()
@@ -69,7 +75,7 @@ def chat(meeting_id: str, body: ChatRequest, principal: Principal = Depends(rate
 def chat_stream(meeting_id: str, body: ChatRequest, principal: Principal = Depends(rate_limited)):
     """Mesmo que POST /chat, mas as primeiras palavras aparecem em segundos (S16-2)."""
     container = get_container()
-    meeting = container.meeting_for(meeting_id, principal.owner_id)
+    meeting = container.meeting_for(meeting_id, principal.scope_id)
     if not meeting:
         raise HTTPException(404, "Reunião não encontrada")
     if not meeting.is_transcribed:
@@ -83,7 +89,7 @@ def chat_stream(meeting_id: str, body: ChatRequest, principal: Principal = Depen
     def run() -> None:
         try:
             result = container.chat_with_meeting.execute(ChatWithMeetingInput(
-                meeting=meeting, question=body.question, history=history,
+                meeting=meeting, question=body.question, history=history, **_asker(principal),
                 on_delta=lambda text: events.put({"delta": text})))
             if result.success:
                 done = ChatResponse(answer=result.answer, meeting_id=meeting_id, action=result.action)
@@ -106,21 +112,26 @@ def chat_stream(meeting_id: str, body: ChatRequest, principal: Principal = Depen
 
 
 @router.delete("/{meeting_id}/chat", status_code=204, summary="Limpa a conversa da reunião",
-               responses={404: {"description": "Reunião não existe ou é de outro usuário"}})
+               responses={403: {"description": "Convidado não limpa a conversa"},
+                          404: {"description": "Reunião não existe ou é de outro usuário"}})
 def clear_chat(meeting_id: str, principal: Principal = Depends(current_principal)):
     """Apaga `chat_history`, os documentos gerados no chat e os e-mails não enviados.
     Resumo, transcrição e tarefas continuam."""
-    get_container().clear_chat(_meeting_or_404(meeting_id, principal))
+    meeting = _meeting_or_404(meeting_id, principal)
+    if not principal.manages(meeting):
+        raise HTTPException(403, "Só quem gravou a reunião pode limpar a conversa")
+    get_container().clear_chat(meeting)
 
 
 def _meeting_or_404(meeting_id: str, principal: Principal):
-    meeting = get_container().meeting_for(meeting_id, principal.owner_id)
+    meeting = get_container().meeting_for(meeting_id, principal.scope_id)
     if not meeting:
         raise HTTPException(404, "Reunião não encontrada")
     return meeting
 
 
-_ACTION_ERRORS = {404: {"description": "Reunião ou ação não encontrada"},
+_ACTION_ERRORS = {403: {"description": "E-mail preparado por outra pessoa"},
+                  404: {"description": "Reunião ou ação não encontrada"},
                   409: {"description": "E-mail já enviado ou descartado, ou SMTP indisponível"}}
 
 
@@ -139,6 +150,10 @@ def cancel_email_action(meeting_id: str, action_id: str, principal: Principal = 
 def _resolve(meeting_id: str, action_id: str, principal: Principal, send: bool):
     meeting = _meeting_or_404(meeting_id, principal)
     try:
+        action = get_container().chat_action(meeting, action_id)
+        # Convidado confirma ou descarta só o e-mail que ele mesmo pediu.
+        if not principal.manages(meeting) and action.get("author_id") != principal.owner_id:
+            raise HTTPException(403, "Este e-mail foi preparado por outra pessoa")
         return get_container().resolve_email_action(meeting, action_id, send)
     except LookupError as exc:
         raise HTTPException(404, str(exc))

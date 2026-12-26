@@ -104,6 +104,9 @@ class Meeting:
     title: str
     # Dono da reunião (id do usuário). Vazio = anterior ao login multiusuário (ADR-011).
     owner_id: str = ""
+    # Usuários convidados pelo dono: leem a reunião e conversam com o agente sobre ela (ADR-023).
+    # `save` não grava este campo (como chat_history): só set_share escreve nele.
+    shared_with: list[str] = field(default_factory=list)
     # Plataforma de origem ("meet", "teams", "zoom"); vazio para áudio enviado.
     platform: str = ""
     # Link normalizado da reunião (bot); identifica "a mesma reunião" entre usuários.

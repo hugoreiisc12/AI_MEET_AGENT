@@ -116,6 +116,50 @@
         "title": "CalendarEventSchema",
         "type": "object"
       },
+      "CalendarLink": {
+        "properties": {
+          "url": {
+            "description": "Link iCal (.ics) secreto da agenda",
+            "maxLength": 2000,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "CalendarLink",
+        "type": "object"
+      },
+      "CalendarSchema": {
+        "description": "O link não volta: ele abre a agenda inteira.",
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "last_sync": {
+            "format": "date-time",
+            "title": "Last Sync",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "google",
+              "outlook"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "last_sync"
+        ],
+        "title": "CalendarSchema",
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "properties": {
           "current_password": {
@@ -149,10 +193,24 @@
             "title": "Attachments",
             "type": "array"
           },
+          "author_id": {
+            "default": "",
+            "description": "Quem pediu a ação no chat",
+            "title": "Author Id",
+            "type": "string"
+          },
           "body": {
             "default": "",
             "title": "Body",
             "type": "string"
+          },
+          "cc": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Cc",
+            "type": "array"
           },
           "filename": {
             "default": "",
@@ -168,6 +226,15 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "refused": {
+            "default": [],
+            "description": "Endereços que o servidor de e-mail recusou no envio",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
           },
           "sent_at": {
             "default": "",
@@ -231,6 +298,18 @@
                 "type": "null"
               }
             ]
+          },
+          "author": {
+            "default": "",
+            "description": "Nome de quem perguntou",
+            "title": "Author",
+            "type": "string"
+          },
+          "author_id": {
+            "default": "",
+            "description": "Quem perguntou; vazio em conversas antigas",
+            "title": "Author Id",
+            "type": "string"
           },
           "content": {
             "title": "Content",
@@ -327,6 +406,11 @@
             "title": "Calendar Enabled",
             "type": "boolean"
           },
+          "can_switch_mode": {
+            "description": "POST /admin/mode disponível: só com um processo da API (no Docker são dois)",
+            "title": "Can Switch Mode",
+            "type": "boolean"
+          },
           "email_enabled": {
             "description": "POST /meetings/{id}/tasks/email disponível",
             "title": "Email Enabled",
@@ -360,6 +444,7 @@
         },
         "required": [
           "mode",
+          "can_switch_mode",
           "login_enabled",
           "registration_open",
           "email_enabled",
@@ -432,8 +517,19 @@
       "EmailTasksRequest": {
         "properties": {
           "to": {
-            "title": "To",
-            "type": "string"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Um ou mais endereços (lista, ou texto separado por vírgula)",
+            "title": "To"
           }
         },
         "required": [
@@ -448,6 +544,15 @@
             "title": "Ok",
             "type": "boolean"
           },
+          "refused": {
+            "default": [],
+            "description": "Endereços que o servidor de e-mail recusou",
+            "items": {
+              "type": "string"
+            },
+            "title": "Refused",
+            "type": "array"
+          },
           "to": {
             "title": "To",
             "type": "string"
@@ -458,6 +563,19 @@
           "to"
         ],
         "title": "EmailTasksResponse",
+        "type": "object"
+      },
+      "EnabledRequest": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "EnabledRequest",
         "type": "object"
       },
       "ForgotPasswordRequest": {
@@ -472,6 +590,29 @@
           "email"
         ],
         "title": "ForgotPasswordRequest",
+        "type": "object"
+      },
+      "GuestSchema": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email"
+        ],
+        "title": "GuestSchema",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -561,6 +702,17 @@
       },
       "MeetingDetailResponse": {
         "properties": {
+          "access": {
+            "default": "owner",
+            "description": "Por que você vê a reunião: gravou, foi convidado (só lê e pergunta) ou é administrador",
+            "enum": [
+              "owner",
+              "shared",
+              "admin"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
           "chat_history": {
             "default": [],
             "items": {
@@ -586,8 +738,20 @@
             "title": "Has Audio",
             "type": "boolean"
           },
+          "is_shared": {
+            "default": false,
+            "description": "Há convidados nesta reunião",
+            "title": "Is Shared",
+            "type": "boolean"
+          },
           "meeting_id": {
             "title": "Meeting Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "default": "",
+            "description": "Quem gravou, quando não foi você",
+            "title": "Owner Name",
             "type": "string"
           },
           "participants": {
@@ -695,6 +859,17 @@
       },
       "MeetingStatusResponse": {
         "properties": {
+          "access": {
+            "default": "owner",
+            "description": "Por que você vê a reunião: gravou, foi convidado (só lê e pergunta) ou é administrador",
+            "enum": [
+              "owner",
+              "shared",
+              "admin"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
           "duration_minutes": {
             "default": 0.0,
             "title": "Duration Minutes",
@@ -706,8 +881,20 @@
             "title": "Error",
             "type": "string"
           },
+          "is_shared": {
+            "default": false,
+            "description": "Há convidados nesta reunião",
+            "title": "Is Shared",
+            "type": "boolean"
+          },
           "meeting_id": {
             "title": "Meeting Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "default": "",
+            "description": "Quem gravou, quando não foi você",
+            "title": "Owner Name",
             "type": "string"
           },
           "participants": {
@@ -862,6 +1049,33 @@
         "title": "ModeResponse",
         "type": "object"
       },
+      "NewSchedule": {
+        "properties": {
+          "meeting_url": {
+            "maxLength": 2000,
+            "title": "Meeting Url",
+            "type": "string"
+          },
+          "start": {
+            "description": "Com fuso, ex.: 2027-01-05T14:00:00-03:00",
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "meeting_url",
+          "start"
+        ],
+        "title": "NewSchedule",
+        "type": "object"
+      },
       "PlatformSchema": {
         "properties": {
           "example": {
@@ -993,6 +1207,69 @@
         "title": "ResetPasswordRequest",
         "type": "object"
       },
+      "ScheduleSchema": {
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "meeting_id": {
+            "default": "",
+            "title": "Meeting Id",
+            "type": "string"
+          },
+          "meeting_url": {
+            "title": "Meeting Url",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "manual",
+              "google",
+              "outlook"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "status": {
+            "description": "scheduled: o bot entra no horário. sent: enviado (ver meeting_id). missed: o horário passou. canceled: desligado por você",
+            "enum": [
+              "scheduled",
+              "sending",
+              "sent",
+              "missed",
+              "error",
+              "canceled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "meeting_url",
+          "start",
+          "origin",
+          "status"
+        ],
+        "title": "ScheduleSchema",
+        "type": "object"
+      },
       "SendBotRequest": {
         "properties": {
           "meeting_url": {
@@ -1074,6 +1351,20 @@
           "current"
         ],
         "title": "SessionSchema",
+        "type": "object"
+      },
+      "ShareRequest": {
+        "properties": {
+          "email": {
+            "description": "E-mail da conta de quem vai receber acesso",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "ShareRequest",
         "type": "object"
       },
       "SummarySchema": {
@@ -1323,9 +1614,9 @@
     }
   },
   "info": {
-    "description": "\nAPI do Meet Agent: o bot entra na reunião, grava, transcreve, resume e responde perguntas.\n\n## Autenticação\n\n1. `POST /auth/register` ou `POST /auth/login` devolve um `token`.\n2. Envie `Authorization: Bearer <token>` nas rotas de **meetings** e **chat**.\n3. Cada usuário enxerga só as próprias reuniões; a reunião de outro usuário responde 404.\n4. Cinco senhas erradas seguidas bloqueiam o login por 15 minutos (429).\n\nSe dois usuários mandam o bot ao mesmo link, um só bot grava e cada um recebe a própria\nreunião, com chat e tarefas independentes.\n\nIntegrações sem usuário podem usar a chave de serviço no cabeçalho `X-API-Key`.\n\n## Fluxo de uma reunião\n\n1. `POST /meetings/bot` (link) ou `POST /meetings/upload` (áudio) devolve o `meeting_id`.\n2. Consulte `GET /meetings/{id}/status` a cada 5 s: `pending` → `recording` →\n   `transcribing` → `summarizing` → `done` (ou `error`, com o motivo em `error`).\n3. Com `done`, `GET /meetings/{id}` traz resumo, tarefas, transcrição e conversa.\n4. `POST /meetings/{id}/chat` responde perguntas sobre a reunião.\n\n## Erros\n\nToda resposta de erro tem o formato `{\"detail\": \"mensagem\"}` (ou a lista de validação do\nFastAPI em 422). `401` = credencial ausente, inválida ou sessão expirada: refaça o login.\n",
+    "description": "\nAPI do Meet Agent: o bot entra na reunião, grava, transcreve, resume e responde perguntas.\n\n## Autenticação\n\n1. `POST /auth/register` ou `POST /auth/login` devolve um `token`.\n2. Envie `Authorization: Bearer <token>` nas rotas de **meetings** e **chat**.\n3. Cada usuário enxerga as próprias reuniões e as compartilhadas com ele (`POST /meetings/{id}/share`);\n   a reunião de outro usuário responde 404. O administrador enxerga todas.\n4. Cinco senhas erradas seguidas bloqueiam o login por 15 minutos (429).\n\nSe dois usuários mandam o bot ao mesmo link, um só bot grava e cada um recebe a própria\nreunião, com chat e tarefas independentes.\n\nIntegrações sem usuário podem usar a chave de serviço no cabeçalho `X-API-Key`.\n\n## Fluxo de uma reunião\n\n1. `POST /meetings/bot` (link) ou `POST /meetings/upload` (áudio) devolve o `meeting_id`.\n2. Consulte `GET /meetings/{id}/status` a cada 5 s: `pending` → `recording` →\n   `transcribing` → `summarizing` → `done` (ou `error`, com o motivo em `error`).\n3. Com `done`, `GET /meetings/{id}` traz resumo, tarefas, transcrição e conversa.\n4. `POST /meetings/{id}/chat` responde perguntas sobre a reunião.\n\n## Erros\n\nToda resposta de erro tem o formato `{\"detail\": \"mensagem\"}` (ou a lista de validação do\nFastAPI em 422). `401` = credencial ausente, inválida ou sessão expirada: refaça o login.\n",
     "title": "Meet Agent API",
-    "version": "2.0.0"
+    "version": "2.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2192,7 +2483,7 @@
     },
     "/meetings/": {
       "get": {
-        "description": "Da mais recente para a mais antiga, sem resumo nem transcrição.",
+        "description": "As suas e as compartilhadas com você; o administrador recebe as de todas as contas. Da mais\nrecente para a mais antiga, sem resumo nem transcrição.",
         "operationId": "list_meetings_meetings__get",
         "responses": {
           "200": {
@@ -2363,6 +2654,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"
+          },
           "404": {
             "description": "Reunião não existe ou é de outro usuário"
           },
@@ -2478,6 +2772,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "E-mail preparado por outra pessoa"
           },
           "404": {
             "description": "Reunião ou ação não encontrada"
@@ -2599,6 +2896,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "E-mail preparado por outra pessoa"
+          },
           "404": {
             "description": "Reunião ou ação não encontrada"
           },
@@ -2648,6 +2948,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Convidado não limpa a conversa"
           },
           "404": {
             "description": "Reunião não existe ou é de outro usuário"
@@ -2933,6 +3236,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"
+          },
           "404": {
             "description": "Reunião não existe ou é de outro usuário"
           },
@@ -2990,6 +3296,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"
+          },
           "404": {
             "description": "Reunião não existe ou é de outro usuário"
           },
@@ -3016,6 +3325,195 @@
           }
         ],
         "summary": "Retoma uma reunião travada",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/share": {
+      "get": {
+        "operationId": "list_guests_meetings__meeting_id__share_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GuestSchema"
+                  },
+                  "title": "Response List Guests Meetings  Meeting Id  Share Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"
+          },
+          "404": {
+            "description": "Reunião não existe ou é de outro usuário"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Quem foi convidado para esta reunião",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "post": {
+        "description": "O convidado passa a ver a reunião inteira (resumo, transcrição e a conversa já feita) e a\nperguntar ao agente nela. Não vê suas outras reuniões. Os dois precisam ter conta.",
+        "operationId": "share_meeting_meetings__meeting_id__share_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestSchema"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"
+          },
+          "404": {
+            "description": "Reunião não existe, ou não há conta com este e-mail"
+          },
+          "409": {
+            "description": "A pessoa já é a dona da reunião"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Acima de RATE_LIMIT_PER_MINUTE pedidos por minuto (cabeçalho Retry-After)"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Convida um usuário",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/share/{user_id}": {
+      "delete": {
+        "operationId": "unshare_meeting_meetings__meeting_id__share__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"
+          },
+          "404": {
+            "description": "Reunião não existe ou é de outro usuário"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Tira o acesso de um convidado (ou sai da reunião)",
         "tags": [
           "meetings"
         ]
@@ -3186,6 +3684,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Convidado só lê e pergunta: a ação é de quem gravou (ou do administrador)"
+          },
           "404": {
             "description": "Reunião não existe ou é de outro usuário"
           },
@@ -3296,7 +3797,7 @@
     },
     "/observability/logs": {
       "get": {
-        "description": "Mais recentes primeiro, entre as últimas 5.000 linhas (o stream guarda 50.000).",
+        "description": "Mais recentes primeiro, entre as últimas 5.000 linhas (o stream guarda 50.000). Usuário comum\nrecebe só as linhas das reuniões dele.",
         "operationId": "logs_observability_logs_get",
         "parameters": [
           {
@@ -3392,6 +3893,58 @@
         ]
       }
     },
+    "/observability/meetings": {
+      "get": {
+        "description": "Status, erro, duração e tempos de cada etapa, da mais recente para a mais antiga. O\nadministrador recebe as de todas as contas, com o nome de quem gravou.",
+        "operationId": "meetings_overview_observability_meetings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Processamento das suas reuniões",
+        "tags": [
+          "observabilidade"
+        ]
+      }
+    },
     "/observability/meetings/{meeting_id}": {
       "get": {
         "description": "Status, erro, medições do processamento, fila e os logs da reunião em todos os serviços,\ndo mais antigo ao mais novo. É por onde começar quando uma reunião deu errado.",
@@ -3473,7 +4026,7 @@
     },
     "/observability/summary": {
       "get": {
-        "description": "Saúde das dependências, filas, workers, reuniões, usuários, bot, LLM, latências (p50/p95\ndas últimas amostras), erros, e-mails e documentos. Pensado para um painel.",
+        "description": "Saúde das dependências, filas, workers, bot, LLM, latências (p50/p95 das últimas amostras) e\nreuniões por status. `scope` = \"user\": só as suas reuniões e nada das outras contas; \"all\"\n(administrador): soma usuários, tráfego HTTP, e-mails, documentos, erros e disco.",
         "operationId": "summary_observability_summary_get",
         "responses": {
           "200": {
@@ -3496,6 +4049,330 @@
         "summary": "Estado do sistema num só lugar",
         "tags": [
           "observabilidade"
+        ]
+      }
+    },
+    "/schedule/": {
+      "get": {
+        "description": "Do mais antigo ao mais distante; os passados ficam 30 dias.",
+        "operationId": "list_schedule_schedule__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScheduleSchema"
+                  },
+                  "title": "Response List Schedule Schedule  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Seus agendamentos",
+        "tags": [
+          "agendador"
+        ]
+      },
+      "post": {
+        "description": "No horário, o bot pede para entrar sozinho. Precisa estar credenciado (GET /bot/status).",
+        "operationId": "add_schedule_schedule__post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSchedule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleSchema"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Link não reconhecido ou horário no passado"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Agenda o bot para uma reunião",
+        "tags": [
+          "agendador"
+        ]
+      }
+    },
+    "/schedule/calendars": {
+      "get": {
+        "operationId": "list_calendars_schedule_calendars_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarSchema"
+                  },
+                  "title": "Response List Calendars Schedule Calendars Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Agendas ligadas",
+        "tags": [
+          "agendador"
+        ]
+      }
+    },
+    "/schedule/calendars/{provider}": {
+      "delete": {
+        "operationId": "disconnect_calendar_schedule_calendars__provider__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "google",
+                "outlook"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Desliga uma agenda e os agendamentos dela",
+        "tags": [
+          "agendador"
+        ]
+      },
+      "put": {
+        "description": "Todo evento com link de Meet, Teams ou Zoom nos próximos 14 dias vira um agendamento. A agenda é\nrelida a cada 5 minutos: remarcou lá, remarca aqui.",
+        "operationId": "connect_calendar_schedule_calendars__provider__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "google",
+                "outlook"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarSchema"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "O link não é de uma agenda que dê para ler"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Liga (ou sincroniza de novo) uma agenda",
+        "tags": [
+          "agendador"
+        ]
+      }
+    },
+    "/schedule/{item_id}": {
+      "delete": {
+        "operationId": "delete_schedule_schedule__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Agendamento não existe ou é de outro usuário"
+          },
+          "409": {
+            "description": "Evento da agenda: desligue em vez de apagar"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Apaga um agendamento feito à mão",
+        "tags": [
+          "agendador"
+        ]
+      },
+      "patch": {
+        "operationId": "set_enabled_schedule__item_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnabledRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleSchema"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Agendamento não existe ou é de outro usuário"
+          },
+          "409": {
+            "description": "O bot já foi enviado ou o horário passou"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Liga ou desliga a entrada do bot",
+        "tags": [
+          "agendador"
         ]
       }
     }
@@ -3526,11 +4403,15 @@
       "name": "agenda"
     },
     {
+      "description": "Reuniões em que o bot entra sozinho no horário: agendadas à mão ou vindas do Google Calendar e do Outlook.",
+      "name": "agendador"
+    },
+    {
       "description": "Notas que o usuário pediu para o agente lembrar entre reuniões (§14 do contrato).",
       "name": "memória"
     },
     {
-      "description": "Métricas (JSON e Prometheus), logs centralizados de todos os serviços e linha do tempo por reunião. Só administrador.",
+      "description": "Métricas (JSON e Prometheus), logs centralizados de todos os serviços e linha do tempo por reunião. Cada usuário vê a saúde do sistema e as próprias reuniões; o administrador vê tudo.",
       "name": "observabilidade"
     },
     {

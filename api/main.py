@@ -1,11 +1,15 @@
 """api/main.py — FastAPI. A especificação da API está em /docs (Swagger) e em
 docs/api/openapi.json (gerada por `python -m api.export_openapi`)."""
 import logging
+import threading
+import time
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from api import chat
-from api.routers import auth, bot, calendar, capture, meetings, memory, observability
+from api.routers import auth, bot, calendar, capture, meetings, memory, observability, schedule
 from api.routers.meetings import AUDIO_SUFFIXES
 from api.schemas.meeting import ConfigResponse, PlatformSchema
 from api.security import current_principal
@@ -24,7 +28,8 @@ API do Meet Agent: o bot entra na reunião, grava, transcreve, resume e responde
 
 1. `POST /auth/register` ou `POST /auth/login` devolve um `token`.
 2. Envie `Authorization: Bearer <token>` nas rotas de **meetings** e **chat**.
-3. Cada usuário enxerga só as próprias reuniões; a reunião de outro usuário responde 404.
+3. Cada usuário enxerga as próprias reuniões e as compartilhadas com ele (`POST /meetings/{id}/share`);
+   a reunião de outro usuário responde 404. O administrador enxerga todas.
 4. Cinco senhas erradas seguidas bloqueiam o login por 15 minutos (429).
 
 Se dois usuários mandam o bot ao mesmo link, um só bot grava e cada um recebe a própria
@@ -53,13 +58,33 @@ TAGS = [
     {"name": "admin", "description": "Só para administradores (a primeira conta): usuários e limpeza de sessões."},
     {"name": "sistema", "description": "Configuração para o front e verificação de saúde. Sem autenticação."},
     {"name": "agenda", "description": "Próximas reuniões do Google Calendar (ENABLE_CALENDAR), com o link para mandar o bot."},
+    {"name": "agendador", "description": "Reuniões em que o bot entra sozinho no horário: agendadas à mão ou vindas do Google Calendar e do Outlook."},
     {"name": "memória", "description": "Notas que o usuário pediu para o agente lembrar entre reuniões (§14 do contrato)."},
-    {"name": "observabilidade", "description": "Métricas (JSON e Prometheus), logs centralizados de todos os serviços e linha do tempo por reunião. Só administrador."},
+    {"name": "observabilidade", "description": "Métricas (JSON e Prometheus), logs centralizados de todos os serviços e linha do tempo por reunião. Cada usuário vê a saúde do sistema e as próprias reuniões; o administrador vê tudo."},
     {"name": "bot", "description": "Credenciamento da conta do Google do bot: o envio do bot só é liberado com status ready."},
     {"name": "capture", "description": "Uso interno do bot (áudio em chunks). O front não chama."},
 ]
 
-app = FastAPI(title="Meet Agent API", version="2.0.0", description=DESCRIPTION, openapi_tags=TAGS)
+SCHEDULER_TICK_S = 20
+
+
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    """Liga o agendador do bot. Cada processo da API tem o seu laço; quem reserva o agendamento
+    primeiro no armazenamento é quem manda o bot, então o mesmo horário nunca dispara duas vezes."""
+    def loop(step: str) -> None:
+        while True:
+            try:
+                getattr(get_container().scheduler, step)()
+            except Exception as exc:  # banco fora: tenta de novo no próximo ciclo
+                logging.getLogger("api.scheduler").warning("Agendador: %s: %s", type(exc).__name__, exc)
+            time.sleep(SCHEDULER_TICK_S)
+    for step in ("send_due", "sync_feeds"):
+        threading.Thread(target=loop, args=(step,), name=f"scheduler-{step}", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Meet Agent API", version="2.1.0", description=DESCRIPTION, openapi_tags=TAGS, lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -75,7 +100,6 @@ SLOW_REQUEST_S = 5.0
 @app.middleware("http")
 async def _http_metrics(request, call_next):
     """Contagem e duração por rota (o molde, ex. /meetings/{meeting_id}, não o id) e status."""
-    import time
     from infrastructure import observability as obs
     t0 = time.monotonic()
     status = 500
@@ -104,6 +128,7 @@ app.include_router(chat.router, prefix="/meetings", tags=["chat"], dependencies=
 app.include_router(capture.router, prefix="/capture", tags=["capture"])
 app.include_router(bot.router, prefix="/bot", tags=["bot"], dependencies=_auth)
 app.include_router(calendar.router, prefix="/calendar", tags=["agenda"], dependencies=_auth)
+app.include_router(schedule.router, prefix="/schedule", tags=["agendador"], dependencies=_auth)
 app.include_router(memory.router, prefix="/memory", tags=["memória"], dependencies=_auth)
 app.include_router(observability.router, prefix="/observability", tags=["observabilidade"], dependencies=_auth)
 
@@ -114,6 +139,7 @@ def config():
     s = get_settings()
     return ConfigResponse(
         mode=s.app_mode.value,
+        can_switch_mode=s.api_workers == 1,
         login_enabled=True,
         registration_open=s.allow_registration,
         email_enabled=s.email_enabled,
