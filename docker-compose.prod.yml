@@ -1,45 +1,86 @@
-# Produção num servidor (S11-2): HTTPS na frente e nada mais exposto.
+# Produção no servidor 192.168.0.140 (única definição de prod).
 #
+#   cp .env.example .env   # preencha os campos OBRIGATÓRIO
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --remove-orphans
 #
-# Exige DOMAIN no .env (ex.: DOMAIN=reunioes.exemplo.com) e o DNS de DOMAIN e api.DOMAIN
-# apontando para o servidor. Só as portas 80 e 443 ficam abertas: interface, API, Mongo e Redis
-# deixam de ser publicados no host e só são alcançados pela rede interna do compose.
-# Consequência: o worker do bot no host deixa de alcançar o Redis; em produção o bot roda em
-# container (S10-1, ADR-016).
+# O Mongo roda no 192.168.0.142: o serviço mongo-tunnel abre um túnel SSH até ele e todos os
+# serviços falam com o banco por esse túnel (MONGO_URI_TUNNEL). O mongo local só sobe com
+# `--profile local-mongo`.
+# Portas no host: interface 8080 e API 8020 (rede local); Redis 6380 só em 127.0.0.1 (herdado do base).
+
+x-mongo-tunnel-env: &mongo-env
+  MONGO_URI: ${MONGO_URI_TUNNEL:?defina MONGO_URI_TUNNEL no .env}
 
 services:
-  caddy:
-    image: caddy:2
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"   # HTTP/3
+  mongo:
+    profiles: ["local-mongo"]
+
+  mongo-tunnel:
+    build:
+      context: ./deploy/mongo-tunnel
+    image: meet-agent-mongo-tunnel
     environment:
-      DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+      SSH_HOST: ${MONGO_SSH_HOST:?defina MONGO_SSH_HOST no .env}
+      SSH_PORT: ${MONGO_SSH_PORT:-22}
+      SSH_USER: ${MONGO_SSH_USER:-root}
+      SSH_PASSWORD: ${MONGO_SSH_PASSWORD:-}
+      SSH_KEY_FILE: ${MONGO_SSH_KEY_FILE:-}
+      LOCAL_PORT: "27017"
+      REMOTE_PORT: ${MONGO_REMOTE_PORT:-27017}
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data      # certificados: perder isso força emitir de novo
-      - caddy_config:/config
-    depends_on:
-      - api
-      - web
+      - ./deploy/ssh:/run/secrets/ssh:ro
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "27017"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
 
   api:
-    ports: !reset []
-    environment:
-      ALLOWED_ORIGINS: '["https://${DOMAIN}"]'
+    ports: !override
+      - "0.0.0.0:8020:8000"
+    environment: *mongo-env
+    depends_on: !override
+      redis:
+        condition: service_healthy
+      mongo-tunnel:
+        condition: service_healthy
 
-  web:
-    ports: !reset []
+  worker-transcribe:
+    environment: *mongo-env
+    depends_on: !override
+      redis:
+        condition: service_healthy
+      mongo-tunnel:
+        condition: service_healthy
 
-  mongo:
-    ports: !reset []
+  worker-llm:
+    environment: *mongo-env
+    depends_on: !override
+      redis:
+        condition: service_healthy
+      mongo-tunnel:
+        condition: service_healthy
 
-  redis:
-    ports: !reset []
+  memory-index:
+    environment: *mongo-env
+    depends_on: !override
+      redis:
+        condition: service_healthy
+      mongo-tunnel:
+        condition: service_healthy
 
-volumes:
-  caddy_data:
-  caddy_config:
+  bot:
+    environment: *mongo-env
+    depends_on: !override
+      redis:
+        condition: service_healthy
+      mongo-tunnel:
+        condition: service_healthy
+
+  backup:
+    environment: *mongo-env
+    depends_on: !override
+      mongo-tunnel:
+        condition: service_healthy

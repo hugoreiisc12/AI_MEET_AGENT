@@ -69,16 +69,17 @@ async def main() -> int:
 
 WAIT_HUMAN_S = 600   # tempo para alguém concluir o login pela tela do bot
 AUTO_LOGIN_S = 45    # tempo para o login automático virar cookie de sessão
+TOTP_WAIT_S = 15     # tempo para a tela do código do autenticador aparecer
 
 
 async def credential(report, email: str = "", password: str = "", check_only: bool = False,
-                     wait_human_s: int = WAIT_HUMAN_S) -> str:
+                     wait_human_s: int = WAIT_HUMAN_S, totp_secret: str = "") -> str:
     """Deixa o perfil do bot logado na conta do Google e devolve o status final.
 
     report(status, mensagem) grava o andamento (BotAccountStore.set). Ordem:
     1. perfil já logado → ready;
-    2. com e-mail e senha: digita os dois e espera a sessão;
-    3. sem eles, ou se o Google pedir verificação (código, celular, captcha): waiting_login,
+    2. com e-mail e senha: digita os dois (e o código do autenticador, se houver totp_secret);
+    3. sem eles, ou se o Google pedir outra verificação (celular, captcha, dispositivo): waiting_login,
        e alguém conclui na tela do bot (noVNC). Nada aqui tenta contornar a verificação.
     check_only: só confere (ready ou not_configured), sem abrir janela nem esperar ninguém.
     """
@@ -109,7 +110,7 @@ async def credential(report, email: str = "", password: str = "", check_only: bo
 
             if email and password:
                 report("creating", "Entrando na conta do bot")
-                if await _auto_login(page, context, email, password):
+                if await _auto_login(page, context, email, password, totp_secret):
                     report("ready", "Conta do bot conectada")
                     return "ready"
 
@@ -130,9 +131,9 @@ async def credential(report, email: str = "", password: str = "", check_only: bo
             await context.close()
 
 
-async def _auto_login(page, context, email: str, password: str) -> bool:
-    """Digita e-mail e senha nas telas padrão do Google. False se aparecer qualquer outra
-    tela (verificação em duas etapas, captcha, "navegador não seguro"): aí entra o humano."""
+async def _auto_login(page, context, email: str, password: str, totp_secret: str = "") -> bool:
+    """Digita e-mail, senha e, se houver segredo, o código do autenticador. False se aparecer
+    qualquer outra tela (captcha, celular, "navegador não seguro"): aí entra o humano."""
     try:
         await page.goto("https://accounts.google.com/signin", wait_until="domcontentloaded")
         await page.fill('input[type="email"]', email, timeout=15000)
@@ -141,10 +142,33 @@ async def _auto_login(page, context, email: str, password: str) -> bool:
         await page.click("#passwordNext")
     except Exception:
         return False
+    if totp_secret and not await _submit_totp(page, context, totp_secret):
+        return False
+    return await _wait_logged_in(context)
+
+
+async def _submit_totp(page, context, totp_secret: str) -> bool:
+    """Se o Google abrir a tela do código do autenticador, digita o código atual."""
+    from infrastructure.recorder.totp import totp_code
+
+    field = page.locator('input[name="totpPin"]')
+    try:
+        await field.wait_for(state="visible", timeout=TOTP_WAIT_S * 1000)
+    except Exception:
+        return await _logged_in(context)  # sem tela de código: ou já entrou, ou veio outra verificação
+    try:
+        await field.fill(totp_code(totp_secret))
+        await page.click("#totpNext")
+    except Exception:
+        return False
+    return True
+
+
+async def _wait_logged_in(context) -> bool:
     for _ in range(AUTO_LOGIN_S):
         await asyncio.sleep(1)
         if await _logged_in(context):
-            await asyncio.sleep(3)
+            await asyncio.sleep(3)  # deixa o Chromium gravar os cookies em disco
             return True
     return False
 

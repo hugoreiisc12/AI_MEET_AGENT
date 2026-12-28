@@ -92,7 +92,7 @@ def _client(request: Request) -> tuple[str, str]:
 @router.post("/register", response_model=SessionResponse, status_code=201, summary="Cadastra um usuário",
              responses={409: {"description": "E-mail já cadastrado, dado inválido ou cadastro fechado"}})
 def register(body: RegisterRequest, request: Request):
-    """Cria a conta e já devolve uma sessão aberta. A primeira conta é administradora."""
+    """Cria a conta e já devolve uma sessão aberta. Administradora só a conta de ADMIN_EMAIL."""
     _auth()
     try:
         user = get_container().register_user(body.name, body.email, body.password)
@@ -242,7 +242,7 @@ def _collab_unreachable(settings) -> str:
 def switch_mode(body: ModeRequest, principal: Principal = Depends(_admin)):
     """Troca o modo deste processo da API e remonta o container. Solo guarda reuniões e contas em
     arquivos; collab usa MongoDB, Redis e workers. As contas de um modo não valem no outro: depois
-    da troca, entre com uma conta do modo novo (a primeira cadastrada vira administradora).
+    da troca, entre com uma conta do modo novo (administrador é só a conta de ADMIN_EMAIL).
     ponytail: não persiste; ao reiniciar a API vale o APP_MODE do .env. Só com API_WORKERS=1,
     porque cada processo do uvicorn tem o próprio modo."""
     from config.settings import AppMode, Settings, get_settings

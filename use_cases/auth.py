@@ -6,7 +6,7 @@
 - Bloqueio: MAX_FAILURES senhas erradas seguidas bloqueiam a conta por LOCK_MINUTES.
 - Recuperação: código de uso único enviado por e-mail, guardado como hash, com
   validade e número de tentativas limitados.
-- Papel: a primeira conta é `admin` e pode limpar sessões de qualquer usuário.
+- Papel: só a conta de `admin_email` é `admin` (pode limpar sessões de qualquer usuário); as demais são `user`.
 
 Datas em UTC sem fuso, como o MongoDB guarda e o índice TTL compara.
 O armazenamento é injetado (`store`); em produção é infrastructure/auth_store.py.
@@ -77,10 +77,12 @@ _DUMMY_HASH = hash_password(secrets.token_hex(8))
 
 
 class AuthService:
-    def __init__(self, store, session_days: int = 30, allow_registration: bool = True) -> None:
+    def __init__(self, store, session_days: int = 30, allow_registration: bool = True,
+                 admin_email: str = "") -> None:
         self._store = store
         self._session_days = session_days
         self._allow_registration = allow_registration
+        self._admin_email = admin_email.strip().lower()
 
     # ── Conta ─────────────────────────────────────────────────────────
 
@@ -93,8 +95,7 @@ class AuthService:
         if not _EMAIL.fullmatch(email):
             raise AuthError("E-mail inválido.")
         _check_password(password)
-        # ponytail: dois cadastros no mesmo instante num banco vazio podem sair os dois admin; aceitável
-        role = "admin" if self._store.count_users() == 0 else "user"
+        role = "admin" if self._is_admin_email(email) else "user"
         user = User(id=str(uuid.uuid4()), name=name, email=email,
                     password_hash=hash_password(password), role=role)
         if not self._store.add_user(user):
@@ -108,13 +109,16 @@ class AuthService:
     def is_first_user(self) -> bool:
         return self._store.count_users() == 1
 
-    def ensure_admin(self) -> None:
-        """Bancos anteriores ao papel admin: a conta mais antiga vira admin."""
-        users = self._store.list_users()
-        if users and not any(u.is_admin for u in users):
-            oldest = min(users, key=lambda u: u.created_at)
-            self._store.update_user(oldest.id, {"role": "admin"})
-            logger.info("Conta %s promovida a admin (nenhum admin existia)", oldest.id)
+    def sync_admin_role(self) -> None:
+        """Só a conta de `admin_email` é administradora: promove essa e rebaixa as demais (inclusive em bancos antigos)."""
+        for user in self._store.list_users():
+            wanted = "admin" if self._is_admin_email(user.email) else "user"
+            if user.role != wanted:
+                self._store.update_user(user.id, {"role": wanted})
+                logger.warning("Papel da conta %s ajustado para %s (administrador configurado)", user.id, wanted)
+
+    def _is_admin_email(self, email: str) -> bool:
+        return bool(self._admin_email) and email.strip().lower() == self._admin_email
 
     def by_id(self, user_id: str) -> Optional[User]:
         return self._store.user_by_id(user_id)

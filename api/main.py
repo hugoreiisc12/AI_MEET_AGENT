@@ -55,7 +55,7 @@ TAGS = [
     {"name": "auth", "description": "Cadastro, login e sessão do usuário."},
     {"name": "meetings", "description": "Reuniões: criar (bot ou upload), acompanhar, ler, apagar."},
     {"name": "chat", "description": "Perguntas sobre uma reunião já transcrita."},
-    {"name": "admin", "description": "Só para administradores (a primeira conta): usuários e limpeza de sessões."},
+    {"name": "admin", "description": "Só para administradores (a conta de ADMIN_EMAIL): usuários e limpeza de sessões."},
     {"name": "sistema", "description": "Configuração para o front e verificação de saúde. Sem autenticação."},
     {"name": "agenda", "description": "Próximas reuniões do Google Calendar (ENABLE_CALENDAR), com o link para mandar o bot."},
     {"name": "agendador", "description": "Reuniões em que o bot entra sozinho no horário: agendadas à mão ou vindas do Google Calendar e do Outlook."},

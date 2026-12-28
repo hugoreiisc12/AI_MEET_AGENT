@@ -283,8 +283,11 @@ def test_email_de_tarefas(ctx, monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *a): return False
         def starttls(self, context=None): pass
+        def ehlo(self): pass
         def auth_plain(self): return ""
-        def auth(self, mechanism, authobject): sent.append(("login", self.user))
+        def auth(self, mechanism, authobject):
+            sent.append(("login", self.user))
+            return (235, b"ok")
         def sendmail(self, frm, to, body): sent.append((frm, to, body))
 
     smtp = SimpleNamespace(smtp_user="", smtp_password="", smtp_from_email="", smtp_host="h", smtp_port=1, email_enabled=False)
@@ -342,7 +345,7 @@ def test_agenda_da_titulo_ao_bot_e_falha_da_agenda_nao_impede(tmp_path):
 @pytest.fixture
 def with_login(ctx):
     ctx.store = MemoryAuthStore()
-    ctx.container.auth = AuthService(ctx.store)
+    ctx.container.auth = AuthService(ctx.store, admin_email="ana@empresa.com")
     return ctx
 
 
@@ -419,7 +422,7 @@ def test_cada_usuario_ve_so_as_proprias_reunioes(with_login):
     assert with_login.repo.find_by_id(bia_id) is not None
 
     assert len(c.get("/meetings/", headers=AUTH).json()) == 2       # chave de serviço enxerga tudo
-    todas = c.get("/meetings/", headers=ana).json()                 # administrador (primeira conta) também
+    todas = c.get("/meetings/", headers=ana).json()                 # administradora (ana = admin_email do fixture) também
     assert {(m["title"], m["access"], m["owner_name"]) for m in todas} == {
         ("Antes do login", "owner", ""), ("Da Bia", "admin", "Bia")}
     assert c.get(f"/meetings/{bia_id}", headers=ana).status_code == 200
@@ -596,15 +599,15 @@ def test_admin_limpa_sessoes_com_seguranca(with_login):
     assert len(with_login.store.users) == n_users  # ninguém foi apagado
 
 
-def test_banco_antigo_ganha_um_admin(with_login):
+def test_banco_antigo_fica_so_com_o_admin_configurado(with_login):
     from use_cases.auth import AuthService
     store = with_login.store
     AuthService(store).register("Ana", "ana@empresa.com", "senha-forte")
     AuthService(store).register("Bia", "bia@empresa.com", "senha-forte")
     for u in store.users.values():
-        u.role = "user"  # como os usuários criados antes do papel admin
-    AuthService(store).ensure_admin()
-    assert [u.name for u in store.users.values() if u.is_admin] == ["Ana"]
+        u.role = "admin"  # banco antigo: todo mundo ficou admin
+    AuthService(store, admin_email="bia@empresa.com").sync_admin_role()
+    assert [u.name for u in store.users.values() if u.is_admin] == ["Bia"]
 
 
 def test_mesmo_link_dois_usuarios_um_bot_duas_reunioes(with_login):
@@ -677,6 +680,7 @@ def test_smtp_recusado_mostra_o_motivo(monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *a): return False
         def starttls(self, context=None): pass
+        def ehlo(self): pass
         def auth_plain(self): return ""
         def auth(self, mechanism, authobject):
             raise smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted")
@@ -722,7 +726,7 @@ def test_bot_sem_credencial_nao_e_enviado(bot_setup):
 
 def test_admin_credencia_e_libera_o_envio(bot_setup):
     c = bot_setup.client
-    ana, user = signup(bot_setup)  # primeira conta = admin
+    ana, user = signup(bot_setup)  # ana é o admin_email do fixture
     assert user["role"] == "admin"
     r = c.post("/bot/setup", headers=ana)
     assert r.status_code == 202 and r.json()["status"] == "creating" and len(bot_setup.setups) == 1

@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # Login de usuários (ADR-011)
     session_days: int = 30
     allow_registration: bool = True
+    # Único administrador: só a conta com este e-mail tem papel admin; as demais viram usuários.
+    admin_email: str = "hugoreiis12@gmail.com"
     max_upload_mb: int = 500
     capture_max_chunk_mb: int = 10
     capture_max_session_mb: int = 1024
@@ -123,6 +125,9 @@ class Settings(BaseSettings):
     # tela do bot (noVNC) em BOT_VNC_URL.
     bot_google_email: str = ""
     bot_google_password: str = ""
+    # Segredo (base32) do app autenticador da conta do bot: o bot digita o código da verificação
+    # em duas etapas sozinho. Só funciona com o autenticador ativo na conta.
+    bot_google_totp_secret: str = ""
     bot_vnc_url: str = "http://localhost:6080/vnc.html?autoconnect=true&resize=scale"
 
     # ── SMTP / E-mail ─────────────────────────────────────────────────

@@ -223,7 +223,8 @@ def test_smtp_recebe_o_anexo_na_mensagem(monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *a): pass
         def starttls(self, **k): pass
-        def auth(self, *a): pass
+        def ehlo(self): pass
+        def auth(self, *a): return (235, b"ok")
         def auth_plain(self, *a): pass
         def sendmail(self, frm, to, msg): got["msg"] = msg
     monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
@@ -267,7 +268,8 @@ def test_smtp_entrega_a_todos_e_avisa_recusa(monkeypatch):
         def __enter__(self): return self
         def __exit__(self, *a): pass
         def starttls(self, **k): pass
-        def auth(self, *a): pass
+        def ehlo(self): pass
+        def auth(self, *a): return (235, b"ok")
         def auth_plain(self, *a): pass
         def sendmail(self, frm, to, msg):
             got.update(to=to, msg=message_from_string(msg))

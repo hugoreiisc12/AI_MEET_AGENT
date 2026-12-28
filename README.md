@@ -52,8 +52,8 @@ cp .env.example .env     # preencha; API_KEY é obrigatória (comando para gerar
 docker compose --profile bot up -d --build --remove-orphans
 ```
 
-1. Abra http://localhost:8080 e crie sua conta (a primeira é a de administrador e herda as
-   reuniões que já existiam).
+1. Abra http://localhost:8080 e crie sua conta. Só a conta de `ADMIN_EMAIL` é administradora; a primeira
+   a se cadastrar herda as reuniões que já existiam.
 2. Na tela **Enviar bot**, clique em **🤖 Credenciar bot**. Com `BOT_GOOGLE_EMAIL` e
    `BOT_GOOGLE_PASSWORD` no `.env` ele tenta entrar sozinho; sem eles, ou se o Google pedir
    verificação, a tela do navegador do bot aparece na própria página (noVNC) para você concluir
@@ -141,7 +141,7 @@ python main.py --bot-worker                     # deixe rodando
 ```
 
 **Sem Docker**: com `APP_MODE=solo` não há fila nem MongoDB: as reuniões ficam em `data/meetings/*.json`
-e as contas em `data/auth.json` (há login nos dois modos; a primeira conta de cada modo é a admin).
+e as contas em `data/auth.json` (há login nos dois modos; administrador é só a conta de `ADMIN_EMAIL`, em cada modo).
 
 ```bash
 APP_MODE=solo API_PORT=8001 python main.py --api     # API
@@ -183,7 +183,7 @@ próprias reuniões) ou `X-API-Key` (chave de serviço, vê tudo).
 | `POST /auth/password`, `/password/forgot`, `/password/reset` | Troca de senha e recuperação por código no e-mail |
 | `GET/POST /schedule/`, `PUT /schedule/calendars/{google,outlook}` | Agendador do bot e agendas ligadas por link iCal (ADR-023) |
 | `GET/POST/DELETE /meetings/{id}/share` | Convidar outra conta para ler e perguntar |
-| `GET /admin/users`, `POST /admin/sessions/purge` | Só admin (a primeira conta): usuários e limpeza de sessões |
+| `GET /admin/users`, `POST /admin/sessions/purge` | Só admin (a conta de `ADMIN_EMAIL`): usuários e limpeza de sessões |
 | `GET /config` | O que está ligado: cadastro, e-mail, agenda, plataformas (sem autenticação) |
 | `GET /health` | Confere banco e fila; 503 se algum não responde |
 | `GET /meetings/` | Lista as reuniões do usuário |

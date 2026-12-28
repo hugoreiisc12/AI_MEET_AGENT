@@ -71,3 +71,7 @@ backups/
 credentials.json
 token.json
 *client_secret*.json
+
+# Chaves SSH do túnel do Mongo (nunca versionar)
+deploy/ssh/*
+!deploy/ssh/.gitkeep

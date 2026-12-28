@@ -1622,7 +1622,7 @@
   "paths": {
     "/admin/mode": {
       "post": {
-        "description": "Troca o modo deste processo da API e remonta o container. Solo guarda reuniões e contas em\narquivos; collab usa MongoDB, Redis e workers. As contas de um modo não valem no outro: depois\nda troca, entre com uma conta do modo novo (a primeira cadastrada vira administradora).\nponytail: não persiste; ao reiniciar a API vale o APP_MODE do .env. Só com API_WORKERS=1,\nporque cada processo do uvicorn tem o próprio modo.",
+        "description": "Troca o modo deste processo da API e remonta o container. Solo guarda reuniões e contas em\narquivos; collab usa MongoDB, Redis e workers. As contas de um modo não valem no outro: depois\nda troca, entre com uma conta do modo novo (administrador é só a conta de ADMIN_EMAIL).\nponytail: não persiste; ao reiniciar a API vale o APP_MODE do .env. Só com API_WORKERS=1,\nporque cada processo do uvicorn tem o próprio modo.",
         "operationId": "switch_mode_admin_mode_post",
         "requestBody": {
           "content": {
@@ -1993,7 +1993,7 @@
     },
     "/auth/register": {
       "post": {
-        "description": "Cria a conta e já devolve uma sessão aberta. A primeira conta é administradora.",
+        "description": "Cria a conta e já devolve uma sessão aberta. Administradora só a conta de ADMIN_EMAIL.",
         "operationId": "register_auth_register_post",
         "requestBody": {
           "content": {
@@ -4391,7 +4391,7 @@
       "name": "chat"
     },
     {
-      "description": "Só para administradores (a primeira conta): usuários e limpeza de sessões.",
+      "description": "Só para administradores (a conta de ADMIN_EMAIL): usuários e limpeza de sessões.",
       "name": "admin"
     },
     {

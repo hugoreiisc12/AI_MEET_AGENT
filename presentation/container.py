@@ -114,9 +114,10 @@ class Container:
         store = (MongoAuthStore(settings.mongo_uri, settings.mongo_db) if settings.is_collab
                  else JsonAuthStore(str(Path(settings.storage_path).parent / "auth.json")))
         self.auth = AuthService(store, session_days=settings.session_days,
-                                allow_registration=settings.allow_registration)
+                                allow_registration=settings.allow_registration,
+                                admin_email=settings.admin_email)
         try:
-            self.auth.ensure_admin()
+            self.auth.sync_admin_role()
         except Exception as exc:  # banco fora na partida: tenta de novo na próxima
             logger.warning("Não foi possível conferir o admin: %s", exc)
         # Credenciamento da conta do bot pela interface: só em collab (bot na fila).

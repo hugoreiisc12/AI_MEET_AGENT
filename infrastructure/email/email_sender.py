@@ -123,6 +123,15 @@ class EmailSender:
             logger.warning("E-mail (%s) recusado para %s: %s", kind, ", ".join(refused), subject[:120])
         return refused
 
+    def _authenticate(self, server: smtplib.SMTP) -> None:
+        """EHLO depois do TLS e login só com PLAIN: o login() padrão tenta outro método depois de
+        uma recusa e o erro real (535) vira "Connection unexpectedly closed"."""
+        server.ehlo()  # RFC 3207: após o STARTTLS o servidor esquece o EHLO (a Kinghost responde 503)
+        server.user, server.password = self._settings.smtp_user, self._settings.smtp_password
+        code, response = server.auth("PLAIN", server.auth_plain)
+        if code != 235:  # o smtplib aceita 503 como sucesso, e a sessão seguiria sem autenticação
+            raise smtplib.SMTPAuthenticationError(code, response)
+
     def _deliver(self, to: list[str], subject: str, content: str,
                  attachments: list[tuple[str, bytes]] | None, cc: list[str]) -> list[str]:
         settings = self._settings
@@ -145,10 +154,7 @@ class EmailSender:
         try:
             with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as server:
                 server.starttls(context=ssl.create_default_context())
-                # Só PLAIN: o login() padrão tenta outro método depois de uma recusa, o Gmail já
-                # fechou a conexão, e o erro real (535) vira "Connection unexpectedly closed".
-                server.user, server.password = settings.smtp_user, settings.smtp_password
-                server.auth("PLAIN", server.auth_plain)
+                self._authenticate(server)
                 # A lista inteira no envelope: uma string com vírgulas valeria como um endereço só.
                 # Só levanta se TODOS forem recusados; recusa parcial volta no dicionário.
                 refused = server.sendmail(msg["From"], [*to, *cc], msg.as_string())

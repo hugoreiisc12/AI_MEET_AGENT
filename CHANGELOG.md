@@ -5,7 +5,8 @@
 - **Agendador do bot:** marque reuniões, ou ligue o Google Calendar e o Outlook pelo link iCal, e o bot entra
   sozinho no horário.
 - **Compartilhar reunião:** convide outra conta para ler e perguntar ao agente.
-- **Administrador vê as reuniões de todas as contas.**
+- **Administrador vê as reuniões de todas as contas.** Único admin: a conta de `ADMIN_EMAIL`
+  (padrão `hugoreiis12@gmail.com`); as demais contas viram usuários na partida.
 - **Observabilidade para todos:** cada usuário vê a saúde do sistema e as reuniões dele.
 - **Agente:** perguntas de qualquer complexidade, com conhecimento geral separado do que foi dito, e perfis
   profissionais a partir do histórico.

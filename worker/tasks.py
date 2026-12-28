@@ -108,7 +108,7 @@ def setup_bot_task(check_only: bool = False) -> str:
     settings = get_settings()
     store = get_container().bot_account
     return asyncio.run(credential(store.set, settings.bot_google_email, settings.bot_google_password,
-                                  check_only=check_only))
+                                  check_only=check_only, totp_secret=settings.bot_google_totp_secret))
 
 
 @worker_ready.connect

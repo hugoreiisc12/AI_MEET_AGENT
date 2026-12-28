@@ -81,7 +81,7 @@ Sessões de usuário não dependem da chave e continuam valendo.
 ## Contas
 
 - Feche o cadastro depois de criar as contas: `ALLOW_REGISTRATION=false` no `.env` e `dc up -d`.
-- O admin (a primeira conta) limpa sessões em "👤 Minha conta"; a limpeza nunca apaga usuários nem reuniões.
+- O admin (a conta de `ADMIN_EMAIL`) limpa sessões em "👤 Minha conta"; a limpeza nunca apaga usuários nem reuniões.
 - Senha esquecida: o próprio usuário usa "Esqueci a senha" (exige SMTP).
 
 ## Alerta

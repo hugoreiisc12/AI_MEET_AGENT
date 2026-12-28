@@ -37,11 +37,11 @@ def test_senha_errada_e_recuperacao(tmp_path):
     assert auth.user_for_token(token) is not None
 
 
-def test_primeira_conta_vira_admin(tmp_path):
+def test_so_a_conta_configurada_vira_admin(tmp_path):
     store = JsonAuthStore(str(tmp_path / "auth.json"))
-    auth = AuthService(store)
-    first = auth.register("Ana", "ana@empresa.com", "senha-forte")
-    auth.register("Bia", "bia@empresa.com", "senha-forte")
-    auth.ensure_admin()
-    assert store.user_by_id(first.id).is_admin
+    auth = AuthService(store, admin_email="Bia@empresa.com")
+    ana = auth.register("Ana", "ana@empresa.com", "senha-forte")
+    bia = auth.register("Bia", "bia@empresa.com", "senha-forte")
+    assert store.user_by_id(bia.id).is_admin
+    assert not store.user_by_id(ana.id).is_admin
     assert sum(u.is_admin for u in store.list_users()) == 1
