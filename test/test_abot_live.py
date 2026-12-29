@@ -208,6 +208,37 @@ class TestFimDeReuniao:
         with pytest.raises(asyncio.TimeoutError):
             run(asyncio.wait_for(recorder._wait_until_meeting_ends(page), timeout=0.2))
 
+    def test_aba_sem_resposta_encerra(self, recorder, monkeypatch):
+        monkeypatch.setattr(PlaywrightBotRecorder, "MAX_STATUS_FAILURES", 3)
+
+        def _status():
+            raise RuntimeError("Target crashed")
+
+        page = FakePage(eval_map={MEET_STATUS_JS: _status})
+        run(asyncio.wait_for(recorder._wait_until_meeting_ends(page), timeout=2))
+
+    def test_leitura_pendurada_encerra(self, recorder, monkeypatch):
+        monkeypatch.setattr(PlaywrightBotRecorder, "MAX_STATUS_FAILURES", 2)
+        monkeypatch.setattr(PlaywrightBotRecorder, "EVALUATE_TIMEOUT", 0.01)
+
+        async def _trava(script):
+            await asyncio.sleep(60)
+
+        page = FakePage()
+        page.evaluate = _trava
+        run(asyncio.wait_for(recorder._wait_until_meeting_ends(page), timeout=2))
+
+    def test_sem_voz_encerra_mesmo_com_chunks_crescendo(self, recorder, monkeypatch):
+        async def _mudo(self_):
+            return {"recording": True, "chunks": 100, "lastVoiceAt": 1}
+
+        monkeypatch.setattr(PlaywrightBotRecorder, "_get_extension_status", _mudo)
+        run(asyncio.wait_for(recorder._wait_until_meeting_ends(FakePage()), timeout=2))
+
+    def test_teto_de_gravacao(self, recorder):
+        recorder._max_recording_s = 0.05
+        run(asyncio.wait_for(recorder._monitor_with_limit(FakePage()), timeout=2))
+
     def test_shutdown_event_para_loop(self, recorder):
         page = FakePage()
         recorder._shutdown_event.set()  # pré-sinaliza antes mesmo de iniciar

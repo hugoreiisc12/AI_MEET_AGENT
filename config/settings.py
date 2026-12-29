@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     bot_headless: bool = False
     # Diagnóstico: salva amostras do DOM do Meet em data/audio/<id>.dom.jsonl (Sprint 2B)
     bot_debug_dom: bool = False
+    # Teto de uma gravação, mesmo que o fim da reunião não seja detectado
+    bot_max_recording_minutes: int = 240
     # Endereço da API visto pelo navegador do bot (vazio = http://127.0.0.1:API_PORT)
     capture_endpoint: str = ""
     # Credenciamento pela interface (botão "Credenciar bot"). Com e-mail e senha da conta do bot,

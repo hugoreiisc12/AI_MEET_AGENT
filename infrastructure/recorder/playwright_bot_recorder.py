@@ -143,6 +143,8 @@ class PlaywrightBotRecorder:
     ALONE_TIMEOUT = 50.0              # sozinho na reunião por mais que isso: sai
     UNKNOWN_COUNT_TIMEOUT = 600.0     # contagem de participantes ilegível por mais que isso: sai
     SILENCE_TIMEOUT = 300.0
+    EVALUATE_TIMEOUT = 10.0           # aba travada não pode pendurar o bot
+    MAX_STATUS_FAILURES = 12          # leituras seguidas com erro antes de encerrar (~1 min)
     END_POLL_INTERVAL = 5.0
     CAPTIONS_RETRY_S = 10.0
     MEET_STATUS_JS = MEET_STATUS_JS  # referência ao módulo para conveniência
@@ -157,7 +159,9 @@ class PlaywrightBotRecorder:
         on_recording_started: Optional[Callable[[], None]] = None,
         debug_dom: bool = False,
         api_key: str = "",
+        max_recording_s: float = 4 * 3600,
     ) -> None:
+        self._max_recording_s = max_recording_s
         self._profile_dir = str(chrome_profile_dir)
         self._audio_dir = Path(audio_dir)
         self._audio_dir.mkdir(parents=True, exist_ok=True)
@@ -254,7 +258,7 @@ class PlaywrightBotRecorder:
 
             tracker = asyncio.create_task(self._track_speakers(page, started_ms)) if platform.speaker_names else None
             try:
-                await self._wait_until_meeting_ends(page)
+                await self._monitor_with_limit(page)
             finally:
                 if tracker:
                     tracker.cancel()
@@ -262,7 +266,10 @@ class PlaywrightBotRecorder:
             await self._stop_extension_capture(page)
             await asyncio.sleep(2)  # dá tempo ao offscreen de fazer POST /finalize
 
-            await context.close()
+            try:
+                await self._bounded(context.close())
+            except asyncio.TimeoutError:
+                logger.warning("Navegador não fechou a tempo")
 
         audio_path = self._audio_dir / f"{session_id}.webm"
         if audio_path.exists() and audio_path.stat().st_size > 0:
@@ -363,17 +370,26 @@ class PlaywrightBotRecorder:
     async def _read_status(self, page: Page) -> dict:
         """Estado da chamada: {left, participantCount, leaveVisible, inCall}."""
         if not self._platform.status_js:
-            return await page.evaluate(self.MEET_STATUS_JS)
+            return await self._bounded(page.evaluate(self.MEET_STATUS_JS))
         # Fora do Meet o cliente pode estar dentro de um iframe: vale o frame que mostra a chamada.
         status: dict = {}
+        error: Optional[Exception] = None
         for frame in page.frames:
             try:
-                status = await frame.evaluate(self._platform.status_js)
-            except Exception:
+                status = await self._bounded(frame.evaluate(self._platform.status_js))
+            except Exception as exc:
+                error = exc
                 continue
             if status.get("leaveVisible"):
                 break
+        if not status and error:
+            raise error
         return status
+
+    async def _bounded(self, awaitable):
+        # asyncio.timeout: o wait_for do 3.11 pode engolir o cancelamento do teto de gravação.
+        async with asyncio.timeout(self.EVALUATE_TIMEOUT):
+            return await awaitable
 
     async def _wait_until_admitted(self, page: Page, timeout: float = 120.0) -> None:
         """Aguarda o bot estar dentro da chamada, e não só na sala de espera."""
@@ -510,7 +526,7 @@ class PlaywrightBotRecorder:
         """
         # 1) Despacha o START pela aba (via content.js → SW). A resposta aqui é
         #    só "dispatched"; a confirmação real vem do status no passo 2.
-        await page.evaluate(
+        await self._bounded(page.evaluate(
             """async ([session, endpoint, chunkMs, token]) => {
                 return await new Promise((resolve) => {
                     function onResp(ev) {
@@ -532,7 +548,7 @@ class PlaywrightBotRecorder:
                 });
             }""",
             [session_id, self._capture_endpoint, 2000, self._capture_token(session_id)],
-        )
+        ))
 
         # 2) CONFIRMA via status (storage) — canal que não exige contexto de aba.
         #    Faz polling curto: o getMediaStreamId + offscreen levam ~1-3s.
@@ -544,7 +560,7 @@ class PlaywrightBotRecorder:
         while time.monotonic() < deadline:
             await asyncio.sleep(1)
             try:
-                last_status = await self._ext_sw.evaluate("__meetAgentStatus()") or {}
+                last_status = await self._bounded(self._ext_sw.evaluate("__meetAgentStatus()")) or {}
             except Exception as exc:
                 logger.debug("Erro ao ler status da extensão: %s", exc)
                 continue
@@ -570,23 +586,23 @@ class PlaywrightBotRecorder:
         if not self._ext_sw:
             return {"recording": False, "chunks": 0}
         try:
-            return await self._ext_sw.evaluate("__meetAgentStatus()") or {}
+            return await self._bounded(self._ext_sw.evaluate("__meetAgentStatus()")) or {}
         except Exception:
             return {"recording": False, "chunks": 0}
 
     async def _stop_extension_capture(self, page: Page) -> None:
         """Para a gravação via postMessage → content.js → SW."""
         try:
-            await page.evaluate("""
+            await self._bounded(page.evaluate("""
                 window.postMessage({ type: 'MEET_AGENT_CAPTURE', action: 'STOP' }, '*');
-            """)
+            """))
             await asyncio.sleep(3)
             logger.info("Captura parada")
         except Exception as exc:
             logger.warning("Erro ao parar captura via page: %s — tentando SW", exc)
             if self._ext_sw:
                 try:
-                    await self._ext_sw.evaluate("__meetAgentStop()")
+                    await self._bounded(self._ext_sw.evaluate("__meetAgentStop()"))
                 except Exception:
                     pass
 
@@ -596,7 +612,7 @@ class PlaywrightBotRecorder:
 
     async def _dump_dom_sample(self, page: Page, elapsed: float) -> None:
         try:
-            sample = await page.evaluate(DOM_SAMPLE_JS)
+            sample = await self._bounded(page.evaluate(DOM_SAMPLE_JS))
             sample["t"] = round(elapsed, 1)
             path = self._audio_dir / f"{self.session.id}.dom.jsonl"
             with open(path, "a", encoding="utf-8") as f:
@@ -611,12 +627,21 @@ class PlaywrightBotRecorder:
         except Exception:
             return False
 
+    async def _monitor_with_limit(self, page: Page) -> None:
+        """Teto de gravação: mesmo sem nenhum sinal de fim, o bot sai."""
+        try:
+            async with asyncio.timeout(self._max_recording_s):
+                await self._wait_until_meeting_ends(page)
+        except asyncio.TimeoutError:
+            logger.warning("Teto de gravação atingido (%.0f min) — encerrando", self._max_recording_s / 60)
+
     async def _wait_until_meeting_ends(self, page: Page) -> None:
         """Loop de monitoramento. Sai quando a reunião termina por qualquer sinal."""
         logger.info("Monitorando reunião (poll=%.0fs)", self.END_POLL_INTERVAL)
 
         alone_since: Optional[float] = None
         unknown_since: Optional[float] = None
+        status_failures = 0
         last_chunk_count = 0
         last_chunk_time = time.monotonic()
         ever_had_participants = False
@@ -636,9 +661,15 @@ class PlaywrightBotRecorder:
             try:
                 status = await self._read_status(page)
             except Exception as exc:
-                logger.debug("Erro ao avaliar status: %s", exc)
+                status_failures += 1
+                logger.warning("Leitura da reunião falhou (%d/%d): %s", status_failures,
+                               self.MAX_STATUS_FAILURES, str(exc) or type(exc).__name__)
+                if status_failures >= self.MAX_STATUS_FAILURES:
+                    logger.warning("Aba da reunião sem resposta — encerrando")
+                    break
                 continue
 
+            status_failures = 0
             now = time.monotonic()
 
             if self._debug_dom and self.session:
@@ -687,10 +718,16 @@ class PlaywrightBotRecorder:
                         )
                         break
 
-            # Sinal 4: nenhum chunk novo por SILENCE_TIMEOUT
+            # Sinais 4 e 5: captura sem chunks novos, ou sem voz, por SILENCE_TIMEOUT
             try:
                 ext_status = await self._get_extension_status()
                 chunks = ext_status.get("chunks", 0)
+                # Silêncio gera chunks do mesmo jeito: quem diz se há voz é a extensão.
+                last_voice_ms = ext_status.get("lastVoiceAt")
+                if last_voice_ms and time.time() - last_voice_ms / 1000 > self.SILENCE_TIMEOUT:
+                    logger.info("SILENCE_TIMEOUT: sem voz há %.0fs — encerrando",
+                                time.time() - last_voice_ms / 1000)
+                    break
                 if chunks > last_chunk_count:
                     last_chunk_count = chunks
                     last_chunk_time = now

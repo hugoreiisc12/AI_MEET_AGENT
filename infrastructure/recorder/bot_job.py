@@ -27,6 +27,7 @@ def build_recorder(settings=None, **overrides) -> PlaywrightBotRecorder:
         capture_endpoint=settings.capture_url,
         debug_dom=settings.bot_debug_dom,
         api_key=settings.api_key,
+        max_recording_s=settings.bot_max_recording_minutes * 60,
     )
     kwargs.update(overrides)
     return PlaywrightBotRecorder(**kwargs)

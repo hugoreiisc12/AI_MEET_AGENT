@@ -49,7 +49,12 @@ def _use_project_logging(**_):
     setup_logging()
 
 
-@celery_app.task(name="join_meeting")
+# Rede de segurança acima do teto do próprio bot: admissão e encerramento cabem na folga.
+_JOIN_SOFT_LIMIT_S = settings.bot_max_recording_minutes * 60 + 15 * 60
+
+
+@celery_app.task(name="join_meeting", soft_time_limit=_JOIN_SOFT_LIMIT_S,
+                 time_limit=_JOIN_SOFT_LIMIT_S + 5 * 60)
 def join_meeting_task(meeting_id: str, meeting_url: str, title: str) -> dict:
     from domain.entities.meeting import MeetingStatus
     from infrastructure.recorder.bot_job import run_bot_job

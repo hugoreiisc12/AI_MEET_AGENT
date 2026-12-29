@@ -55,3 +55,6 @@ token.json
 
 # Interface nova: tem imagem própria (frontend/Dockerfile)
 frontend/
+
+# Chave SSH do túnel do Mongo: entra por volume, nunca pela imagem
+deploy/ssh/

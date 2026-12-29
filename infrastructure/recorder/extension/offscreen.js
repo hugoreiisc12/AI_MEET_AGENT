@@ -14,11 +14,17 @@ let captureSession = null;
 let captureEndpoint = null;
 let captureToken = '';
 let startedAt = null;
+let lastVoiceAt = null;  // null até ouvir a primeira voz
+let voiceMeter = null;
+
+const VOICE_RMS = 0.01;
+const METER_MS = 500;
 
 // Offscreen só tem chrome.runtime (sem chrome.storage): o status vai por
 // mensagem ao service worker, que é quem grava no storage.
 function report(status) {
   status.startedAt = startedAt;
+  status.lastVoiceAt = lastVoiceAt;
   return chrome.runtime.sendMessage({ type: 'OFFSCREEN_STATUS', status }).catch(() => {});
 }
 
@@ -62,6 +68,7 @@ async function startRecording({ streamId, session, endpoint, chunkMs, token }) {
   const ctx = new AudioContext();
   const src = ctx.createMediaStreamSource(stream);
   src.connect(ctx.destination);
+  startVoiceMeter(ctx, src);
 
   const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
     ? 'audio/webm;codecs=opus'
@@ -110,7 +117,26 @@ async function startRecording({ streamId, session, endpoint, chunkMs, token }) {
   console.log('[offscreen] gravação iniciada, session=', session);
 }
 
+// Contexto suspenso não mede nada: conta como voz para não encerrar por engano.
+function startVoiceMeter(ctx, src) {
+  const analyser = ctx.createAnalyser();
+  src.connect(analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  lastVoiceAt = null;
+  clearInterval(voiceMeter);
+  voiceMeter = setInterval(() => {
+    if (ctx.state !== 'running') {
+      if (lastVoiceAt) lastVoiceAt = Date.now();
+      return;
+    }
+    analyser.getFloatTimeDomainData(samples);
+    const rms = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+    if (rms > VOICE_RMS) lastVoiceAt = Date.now();
+  }, METER_MS);
+}
+
 function stopRecording() {
+  clearInterval(voiceMeter);
   if (!recorder || recorder.state === 'inactive') {
     console.warn('[offscreen] recorder inativo — nada a parar');
     return;
